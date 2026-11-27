@@ -131,7 +131,9 @@ int main(int argc, char* argv[]) {
         Fixture f({call, final});
         f.tool->throws = true;
         f.agent.run("T1");
-        check(!f.events[0].tool_result->success && f.events[0].tool_result->message == "tool exception", "Exception lost");
+        // Registry chuẩn hóa exception, Agent giữ nguyên kết quả đã chuẩn hóa.
+        check(f.events[0].tool_result && !f.events[0].tool_result->success &&
+              f.events[0].tool_result->message == "Tool exception: tool exception", "Exception lost");
     });
     test("denied_tool_never_executes", [] {
         Fixture f({call, final});

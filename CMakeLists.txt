@@ -135,6 +135,15 @@ if(BUILD_TESTING)
     target_link_libraries(agent_contract_test PRIVATE agent_core)
     add_test(NAME agent_contract COMMAND agent_contract_test)
 
+    # Agent nền tảng: LLM/Tool giả; ghép Registry và InMemoryTaskRepository hiện có.
+    add_executable(agent_foundation_test
+        tests/agent_foundation_test.cpp
+        src/models/TaskRepository.cpp
+        src/models/Task.cpp
+    )
+    target_link_libraries(agent_foundation_test PRIVATE agent_core)
+    add_test(NAME agent_foundation COMMAND agent_foundation_test)
+
     # TASK-025: kiểm vòng lặp thật với parser JSON thật và dependency giả.
     add_executable(task025_test tests/task025/agent_loop_test.cpp src/harness/trajectory.cpp)
     target_link_libraries(task025_test PRIVATE agent_core scheduler_core)
