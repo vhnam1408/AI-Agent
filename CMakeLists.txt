@@ -175,6 +175,30 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME trajectory_ics COMMAND trajectory_ics_test)
 
+    # CORE-04A: Harness đọc StepEvent thật của AgentLoop; LLM và Tool đều là bản giả.
+    add_executable(harness_contract_test
+        tests/harness_contract_test.cpp
+        src/harness/trajectory.cpp
+    )
+    target_link_libraries(harness_contract_test PRIVATE agent_core)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_link_libraries(harness_contract_test PRIVATE stdc++exp)
+    endif()
+    add_test(NAME harness_contract COMMAND harness_contract_test)
+
+    # CORE-04A: runner benchmark offline, xuất trajectory và eval_summary.json.
+    add_executable(run_eval
+        benchmark/run_eval.cpp
+        src/harness/trajectory.cpp
+    )
+    target_link_libraries(run_eval PRIVATE agent_core)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_link_libraries(run_eval PRIVATE stdc++exp)
+    endif()
+    add_test(NAME run_eval_offline COMMAND run_eval
+        --tasks ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/tasks.json
+        --output ${CMAKE_BINARY_DIR}/run_eval_output)
+
     if(SQLite3_FOUND)
         add_executable(memory_tool_test
             tests/memory_tool_test.cpp

@@ -5,6 +5,7 @@
 #include <chrono>
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,8 +25,12 @@ struct Step {
     std::string tool_args;    // Tham số truyền vào tool
     std::string tool_result;  // Kết quả tool trả về
     bool tool_success = true;
-    int tokens_used = 0;
+    // Chỉ có giá trị khi API thực sự trả số token; rỗng nghĩa là không có dữ liệu.
+    std::optional<int> tokens_used;
     long long latency_ms = 0;
+    bool loop_warning = false;   // AgentLoop cảnh báo lặp ở bước này
+    std::string error_message;   // Lỗi khiến Agent dừng ở bước này (nếu có)
+    std::string terminal_status; // Trạng thái kết thúc nếu đây là bước cuối
 
     [[nodiscard]] nlohmann::json toJson() const;
 };
@@ -45,6 +50,11 @@ public:
     [[nodiscard]] bool isSuccess() const noexcept { return success_; }
 
     void setTotalTimeMs(long long ms) noexcept { totalTimeMs_ = ms; }
+
+    // Rỗng nếu không bước nào có số token từ API.
+    [[nodiscard]] std::optional<int> totalTokens() const noexcept {
+        return hasTokens_ ? std::optional<int>{totalTokens_} : std::nullopt;
+    }
 
     void setFinalAnswer(std::string answer) { finalAnswer_ = std::move(answer); }
     [[nodiscard]] const std::string& getFinalAnswer() const noexcept { return finalAnswer_; }
@@ -69,6 +79,7 @@ private:
     std::string model_;
     bool success_ = false;
     int totalTokens_ = 0;
+    bool hasTokens_ = false;
     long long totalTimeMs_ = 0;
     std::string finalAnswer_;
     std::string errorMessage_;

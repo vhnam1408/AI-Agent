@@ -22,6 +22,7 @@ struct BenchmarkTask {
     std::string eval_script;     // Lệnh kiểm tra kết quả (nếu dùng functional)
     std::vector<std::string> expected_keywords; // Các từ khóa bắt buộc phải có
     int max_steps = 10;
+    std::string difficulty;      // "easy", "medium" hoặc "hard"
 };
 
 // ============================================================================

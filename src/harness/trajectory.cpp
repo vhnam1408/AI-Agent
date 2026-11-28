@@ -37,8 +37,12 @@ nlohmann::json Step::toJson() const {
         }},
         {"tool_result", tool_result},
         {"tool_success", tool_success},
-        {"tokens_used", tokens_used},
-        {"latency_ms", latency_ms}
+        {"tokens_used", tokens_used ? nlohmann::json(*tokens_used) : nlohmann::json(nullptr)},
+        {"latency_ms", latency_ms},
+        {"loop_warning", loop_warning},
+        {"error_message", error_message},
+        {"terminal_status", terminal_status.empty() ? nlohmann::json(nullptr)
+                                                    : nlohmann::json(terminal_status)}
     };
 }
 
@@ -46,7 +50,10 @@ Trajectory::Trajectory(std::string taskId, std::string modelName)
     : taskId_(std::move(taskId)), model_(std::move(modelName)) {}
 
 void Trajectory::addStep(Step step) {
-    totalTokens_ += step.tokens_used;
+    if (step.tokens_used) {
+        totalTokens_ += *step.tokens_used;
+        hasTokens_ = true;
+    }
     steps_.push_back(std::move(step));
 }
 
@@ -55,7 +62,7 @@ nlohmann::json Trajectory::toJson() const {
     j["task_id"] = taskId_;
     j["model"] = model_;
     j["success"] = success_;
-    j["total_tokens"] = totalTokens_;
+    j["total_tokens"] = hasTokens_ ? nlohmann::json(totalTokens_) : nlohmann::json(nullptr);
     j["total_time_ms"] = totalTimeMs_;
     j["final_answer"] = finalAnswer_;
     if (!errorMessage_.empty()) {

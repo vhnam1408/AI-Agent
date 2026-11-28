@@ -7,11 +7,15 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 using namespace edu_schedule;
+using Json = nlohmann::json;
 
 namespace {
 
@@ -22,57 +26,106 @@ void check(bool condition, std::string_view message) {
     }
 }
 
-} // namespace
-
-// Mock Agent phục vụ kiểm thử độc lập cho Harness (không phụ thuộc mạng hay Ollama)
-class MockTestAgent : public AgentLoop {
+// LLM giả trả một nội dung cố định, hoặc lỗi timeout; không cần mạng hay Ollama.
+class FakeLLM final : public LLMClient {
 public:
-    explicit MockTestAgent(std::string simulatedAnswer)
-        : AgentLoop(std::shared_ptr<LLMClient>{}, 3),
-          simulatedAnswer_(std::move(simulatedAnswer)) {}
+    FakeLLM(std::string content, int totalTokens, bool fail = false)
+        : content_(std::move(content)), totalTokens_(totalTokens), fail_(fail) {}
+
+    LLMResult chat(const std::vector<ChatMessage>&) override {
+        if (fail_) return make_error(LLMErrorType::Timeout, "fake timeout");
+        LLMResponse response;
+        response.content = content_;
+        response.model_used = "fake-harness";
+        response.total_tokens = totalTokens_;
+        return response;
+    }
+    void set_config(const LLMConfig& config) override { config_ = config; }
+    const LLMConfig& get_config() const noexcept override { return config_; }
+
+private:
+    std::string content_;
+    int totalTokens_;
+    bool fail_;
+    LLMConfig config_;
+};
+
+// Agent mà think() luôn ném exception, để kiểm tra Runner không bị sập theo.
+class ThrowingAgent final : public AgentLoop {
+public:
+    ThrowingAgent() : AgentLoop(std::shared_ptr<LLMClient>{}, 3) {}
+    [[nodiscard]] bool hookIsSet() const { return static_cast<bool>(step_hook_); }
 
 protected:
     std::optional<AgentDecision> think(int, const std::string&) override {
-        return FinalAnswerAction{simulatedAnswer_};
+        throw std::runtime_error("think exploded");
     }
-
-private:
-    std::string simulatedAnswer_;
 };
 
-int main() {
-    std::cout << "=== BẮT ĐẦU KIỂM THỬ TASK-08: HARNESS CONTRACT ===\n";
+// Môi trường đếm số lần setup/teardown để kiểm tra teardown luôn được gọi.
+class CountingEnvironment final : public IEnvironment {
+public:
+    int setups = 0;
+    int teardowns = 0;
+    void setup() override { ++setups; }
+    void teardown() override { ++teardowns; }
+    [[nodiscard]] std::filesystem::path getWorkingDir() const override { return "."; }
+    [[nodiscard]] bool isSandbox() const noexcept override { return false; }
+    [[nodiscard]] bool isPathAllowed(const std::filesystem::path&) const override { return true; }
+};
 
-    // 1. Kiểm thử Environment
+BenchmarkTask makeTask(std::string id, std::vector<std::string> keywords) {
+    BenchmarkTask task;
+    task.id = std::move(id);
+    task.difficulty = "easy";
+    task.instruction = "Cho biet ten du an";
+    task.expected_keywords = std::move(keywords);
+    task.max_steps = 3;
+    return task;
+}
+
+Json readJson(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    check(in.is_open(), "Khong mo duoc file JSON can doc lai");
+    return Json::parse(in);
+}
+
+} // namespace
+
+int main() {
+    std::cout << "=== BAT DAU KIEM THU HARNESS CONTRACT ===\n";
+
+    std::error_code ec;
+    const auto outDir = std::filesystem::temp_directory_path() / "eduschedule_harness_contract";
+    std::filesystem::remove_all(outDir, ec);
+
+    // 1. Environment
     NativeEnvironment nativeEnv;
     nativeEnv.setup();
     check(!nativeEnv.isSandbox(), "NativeEnvironment khong phai sandbox");
     nativeEnv.teardown();
-    std::cout << "[PASS] NativeEnvironment hoạt động chính xác.\n";
 
-    SandboxEnvironment sandboxEnv("test_sandbox");
+    const auto sandboxDir = outDir / "sandbox";
+    SandboxEnvironment sandboxEnv(sandboxDir);
     sandboxEnv.setup();
     check(sandboxEnv.isSandbox(), "SandboxEnvironment phai la sandbox");
-    check(sandboxEnv.isPathAllowed("test_sandbox/data.txt"), "Duong dan hop le trong sandbox bi chan");
+    check(sandboxEnv.isPathAllowed(sandboxDir / "data.txt"), "Duong dan hop le trong sandbox bi chan");
+    check(!sandboxEnv.isPathAllowed(sandboxDir / ".." / "outside.txt"), "Path traversal khong bi chan");
     sandboxEnv.teardown();
-    std::error_code ec;
-    std::filesystem::remove_all("test_sandbox", ec);
-    std::cout << "[PASS] SandboxEnvironment hoạt động chính xác.\n";
+    std::cout << "[PASS] Environment native va sandbox.\n";
 
-    // 2. Kiểm thử Trajectory & Step serialization
+    // 2. Trajectory va Step serialization
     Trajectory traj("task_test_001", "mock_model");
     Step step1;
     step1.step_id = 1;
-    step1.thought = "Cần tra cứu hạn nộp bài";
+    step1.thought = "Can tra cuu han nop bai";
     step1.action_type = "tool_call";
     step1.tool_name = "task_lookup";
     step1.tool_args = "T1";
     step1.tool_result = "Found task: OOP Assignment";
-    step1.tool_success = true;
     step1.latency_ms = 120;
     traj.addStep(step1);
-
-    traj.setFinalAnswer("Hoàn tất: Deadline là ngày 30/10.");
+    traj.setFinalAnswer("Hoan tat: Deadline la ngay 30/10.");
     traj.setSuccess(true);
     traj.setTotalTimeMs(500);
 
@@ -80,35 +133,115 @@ int main() {
     check(jsonOutput["task_id"] == "task_test_001", "Sai task_id");
     check(jsonOutput["steps"].size() == 1, "Sai so luong steps");
     check(jsonOutput["steps"][0]["tool_result"] == "Found task: OOP Assignment", "Sai tool_result");
-    std::cout << "[PASS] Trajectory và Step xuất JSON chuẩn xác.\n";
+    check(jsonOutput["steps"][0]["tokens_used"].is_null(), "Buoc khong co token phai la null");
+    check(jsonOutput["total_tokens"].is_null(), "total_tokens phai la null khi khong co du lieu");
+    check(jsonOutput["steps"][0]["terminal_status"].is_null(), "terminal_status rong phai la null");
+    std::cout << "[PASS] Trajectory va Step xuat JSON, token thieu la null.\n";
 
-    // 3. Kiểm thử Evaluator (Strategy Pattern)
-    BenchmarkTask task;
-    task.id = "task_test_001";
-    task.instruction = "Tìm deadline bài tập OOP";
-    task.expected_keywords = {"Deadline", "30/10"};
-    task.max_steps = 5;
-
+    // 3. KeywordEvaluator
+    const BenchmarkTask evalTask = [] {
+        auto t = makeTask("task_test_001", {"Deadline", "30/10"});
+        t.max_steps = 5;
+        return t;
+    }();
     KeywordEvaluator keywordEval;
-    EvaluationResult evalRes = keywordEval.evaluate(traj, task);
-    check(evalRes.passed, "KeywordEvaluator cham sai");
-    check(evalRes.score == 1.0, "Diem KeywordEvaluator sai");
-    std::cout << "[PASS] KeywordEvaluator chấm đúng kết quả.\n";
+    const EvaluationResult evalRes = keywordEval.evaluate(traj, evalTask);
+    check(evalRes.passed && evalRes.score == 1.0, "KeywordEvaluator cham sai ca dung");
 
-    // 4. Kiểm thử HarnessRunner phối hợp cùng AgentLoop qua Observer Hook
-    auto env = std::make_shared<NativeEnvironment>();
-    auto evaluator = std::make_shared<KeywordEvaluator>();
-    HarnessRunner runner(env, evaluator, "output/test_trajectories");
+    const EvaluationResult missRes = keywordEval.evaluate(traj, makeTask("x", {"Deadline", "khong-co"}));
+    check(!missRes.passed && missRes.score == 0.5, "KeywordEvaluator phai tru diem khi thieu tu khoa");
+    std::cout << "[PASS] KeywordEvaluator.\n";
 
-    MockTestAgent agent("Đáp án có Deadline và ngày 30/10 đầy đủ.");
-    BenchmarkResult benchResult = runner.runTask(agent, task, "mock-vlm");
+    // 4. Runner: dap an dung, token duoc ghi tu model_response
+    {
+        auto env = std::make_shared<CountingEnvironment>();
+        HarnessRunner runner(env, std::make_shared<KeywordEvaluator>(), outDir / "ok");
+        AgentLoop agent(std::make_shared<FakeLLM>(R"({"final_answer":"EduSchedule-Agent"})", 7), 3);
 
-    check(benchResult.passed, "HarnessRunner runTask that bai");
-    check(benchResult.trajectory.stepCount() > 0, "HarnessRunner khong thu thap duoc step");
-    check(benchResult.trajectory.getTaskId() == "task_test_001", "Sai task_id trong ket qua");
-    std::filesystem::remove_all("output", ec);
-    std::cout << "[PASS] HarnessRunner điều phối AgentLoop qua Observer Hook thành công!\n";
+        const BenchmarkResult res = runner.runTask(agent, makeTask("T_OK", {"EduSchedule"}), "fake-harness");
+        check(res.passed && res.agent_status == "completed", "Runner phai cham dat ca hoan thanh");
+        check(res.difficulty == "easy", "Runner phai giu difficulty");
+        check(env->setups == 1 && env->teardowns == 1, "Runner phai goi setup/teardown dung 1 lan");
+        check(res.trajectory_saved, "Runner phai luu trajectory");
+        check(res.trajectory.totalTokens() == 7, "Token phai lay tu model_response");
 
-    std::cout << "=== TẤT CẢ TEST TASK-08 ĐÃ VƯỢT QUA [100% PASS] ===\n";
+        const Json saved = readJson(outDir / "ok" / "trajectory_T_OK.json");
+        check(saved["total_tokens"] == 7 && saved["steps"][0]["tokens_used"] == 7, "Sai token trong file");
+        check(saved["steps"][0]["terminal_status"] == "completed", "Sai terminal_status trong file");
+        check(saved["steps"][0]["action"]["type"] == "final_answer", "Sai action type");
+    }
+    std::cout << "[PASS] Runner ghi token va terminal_status tu StepEvent.\n";
+
+    // 5. Runner: API khong tra token -> null
+    {
+        HarnessRunner runner(nullptr, nullptr, outDir / "notoken");
+        AgentLoop agent(std::make_shared<FakeLLM>(R"({"final_answer":"EduSchedule-Agent"})", 0), 3);
+        const BenchmarkResult res = runner.runTask(agent, makeTask("T_NOTOKEN", {"EduSchedule"}));
+        check(res.passed && !res.trajectory.totalTokens().has_value(), "Token 0 phai duoc coi la khong co du lieu");
+        check(readJson(outDir / "notoken" / "trajectory_T_NOTOKEN.json")["total_tokens"].is_null(),
+              "total_tokens trong file phai la null");
+    }
+    std::cout << "[PASS] Thieu du lieu token thi ghi null.\n";
+
+    // 6. Runner: LLM loi -> ghi error_message va terminal_status
+    {
+        HarnessRunner runner(nullptr, nullptr, outDir / "llmerr");
+        AgentLoop agent(std::make_shared<FakeLLM>("", 0, true), 3);
+        const BenchmarkResult res = runner.runTask(agent, makeTask("T_LLMERR", {"EduSchedule"}));
+        check(!res.passed && res.agent_status == "llm_error", "Loi LLM phai bi cham truot");
+        const Json saved = readJson(outDir / "llmerr" / "trajectory_T_LLMERR.json");
+        check(saved["success"] == false && saved["steps"].size() == 1, "Loi LLM phai ghi 1 buoc");
+        check(saved["steps"][0]["terminal_status"] == "llm_error", "Thieu terminal_status llm_error");
+        check(saved["steps"][0]["error_message"] == "Timeout: fake timeout", "Sai error_message");
+    }
+    std::cout << "[PASS] Loi LLM duoc ghi nhan trong trajectory.\n";
+
+    // 7. Runner: agent.run() nem exception -> khong sap, van teardown va go hook
+    {
+        auto env = std::make_shared<CountingEnvironment>();
+        HarnessRunner runner(env, nullptr, outDir / "abort");
+        ThrowingAgent agent;
+        const BenchmarkResult res = runner.runTask(agent, makeTask("T_ABORT", {"x"}));
+        check(!res.passed && res.agent_status == "aborted", "Exception phai thanh ket qua truot");
+        check(env->setups == 1 && env->teardowns == 1, "Teardown phai chay ke ca khi exception");
+        check(!agent.hookIsSet(), "Hook phai duoc go sau khi exception");
+        check(res.evaluation.failure_reason == "think exploded", "Phai ghi ly do exception");
+        check(readJson(outDir / "abort" / "trajectory_T_ABORT.json")["error_message"].get<std::string>()
+                  .find("think exploded") != std::string::npos, "Trajectory phai ghi loi abort");
+    }
+    std::cout << "[PASS] Exception tu agent duoc bat, teardown va go hook an toan.\n";
+
+    // 8. Batch va eval_summary.json
+    {
+        HarnessRunner runner(nullptr, nullptr, outDir / "batch");
+        const std::vector<BenchmarkTask> tasks = {
+            makeTask("B1", {"EduSchedule"}), makeTask("B2", {"khong-co-trong-dap-an"})};
+        const auto factory = [](const BenchmarkTask&) {
+            return std::make_unique<AgentLoop>(
+                std::make_shared<FakeLLM>(R"({"final_answer":"EduSchedule-Agent"})", 4), 3);
+        };
+        const BatchSummary summary = runner.runBatch(factory, tasks, "fake-harness");
+        check(summary.total_tasks == 2 && summary.passed_tasks == 1 && summary.success_rate == 50.0,
+              "Tong ket batch sai");
+
+        const auto summaryPath = outDir / "batch" / "eval_summary.json";
+        check(HarnessRunner::saveSummary(summary, "fake-harness", summaryPath), "Khong ghi duoc eval_summary");
+        const Json saved = readJson(summaryPath);
+        check(saved["model"] == "fake-harness" && saved["total_tasks"] == 2, "Sai truong tong trong summary");
+        check(saved["total_tokens"] == 8, "Tong token phai cong tu cac buoc co du lieu");
+        check(saved["results"].size() == 2 && saved["results"][0]["passed"] == true
+                  && saved["results"][1]["passed"] == false, "Sai ket qua tung task");
+        check(!saved["results"][1]["failure_reason"].get<std::string>().empty(), "Ca truot phai co failure_reason");
+
+        const BatchSummary empty = runner.runBatch(factory, {}, "fake-harness");
+        const Json emptyJson = empty.toJson("fake-harness");
+        check(emptyJson["total_tasks"] == 0 && emptyJson["success_rate"] == 0.0
+                  && emptyJson["total_tokens"].is_null() && emptyJson["results"].empty(),
+              "Batch rong phai ra summary hop le");
+    }
+    std::cout << "[PASS] Batch va eval_summary.json, ke ca batch rong.\n";
+
+    std::filesystem::remove_all(outDir, ec);
+    std::cout << "=== TAT CA TEST HARNESS CONTRACT DA VUOT QUA ===\n";
     return 0;
 }
