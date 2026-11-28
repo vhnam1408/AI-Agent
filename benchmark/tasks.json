@@ -1,0 +1,34 @@
+{
+  "schema_version": "1.0",
+  "tasks": [
+    {
+      "id": "BM-S01",
+      "difficulty": "easy",
+      "description": "Mau: tra cuu mot task bang tool lookup roi bao lai ket qua.",
+      "instruction": "Tra cuu task T1 bang cong cu lookup roi cho biet thong tin.",
+      "eval_type": "keyword",
+      "expected_keywords": ["Thong tin T1"],
+      "eval_script": "",
+      "max_steps": 4,
+      "fake_script": [
+        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T1\"}}",
+        "{\"final_answer\":\"Ket qua tra cuu: Thong tin T1\"}"
+      ]
+    },
+    {
+      "id": "BM-S02",
+      "difficulty": "medium",
+      "description": "Mau: hai lan tra cuu, mot lan khong tim thay, Agent phuc hoi roi tra loi.",
+      "instruction": "Tra cuu T1 va T2 bang cong cu lookup, cho biet task nao ton tai.",
+      "eval_type": "keyword",
+      "expected_keywords": ["T1", "T2"],
+      "eval_script": "",
+      "max_steps": 5,
+      "fake_script": [
+        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T1\"}}",
+        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T2\"}}",
+        "{\"final_answer\":\"T1 ton tai, T2 khong ton tai.\"}"
+      ]
+    }
+  ]
+}
