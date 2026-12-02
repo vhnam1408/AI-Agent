@@ -224,6 +224,35 @@ if(BUILD_TESTING)
             target_link_libraries(sqlite_task_repository_test PRIVATE SQLite::SQLite3)
         endif()
         add_test(NAME sqlite_task_repository COMMAND sqlite_task_repository_test)
+
+        # R11: kiểm thử tích hợp SQLite (2 phiên) -> Scheduler -> ICS -> Trajectory.
+        add_executable(r11_sqlite_ics_trajectory_test
+            tests/r11_sqlite_ics_trajectory_test.cpp
+            src/models/sqlite_task_repository.cpp
+            src/models/Task.cpp
+            src/tools/memory_tool.cpp
+            src/tools/web_search_tool.cpp
+            src/tools/ics_exporter_tool.cpp
+            src/harness/trajectory.cpp
+        )
+        target_link_libraries(r11_sqlite_ics_trajectory_test PRIVATE
+            agent_core
+            scheduler_core
+            CURL::libcurl
+        )
+        if(TARGET SQLite3::SQLite3)
+            target_link_libraries(r11_sqlite_ics_trajectory_test PRIVATE SQLite3::SQLite3)
+        elseif(TARGET SQLite::SQLite3)
+            target_link_libraries(r11_sqlite_ics_trajectory_test PRIVATE SQLite::SQLite3)
+        endif()
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_link_libraries(r11_sqlite_ics_trajectory_test PRIVATE stdc++exp)
+        endif()
+        add_test(
+            NAME r11_sqlite_ics_trajectory
+            COMMAND r11_sqlite_ics_trajectory_test
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
     endif()
 
     add_executable(web_search_tool_test

@@ -10,6 +10,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -95,20 +96,78 @@ void extractLinksFromSearchOutput(std::string_view text, std::vector<std::string
     }
 }
 
+void appendReferenceLinks(std::string& description, const std::vector<std::string>& links) {
+    if (links.empty()) return;
+    if (!description.empty()) description += "\n\n";
+    description += "Tài liệu tham khảo:";
+    for (const auto& link : links) {
+        description += "\n- " + link;
+    }
+}
+
+void collectLinksFromJson(const nlohmann::json& item, ITool* webSearchTool,
+                          std::vector<std::string>& links) {
+    if (item.contains("url") && item["url"].is_string()) {
+        appendUniqueLink(links, item["url"].get<std::string>());
+    }
+    if (item.contains("links") && item["links"].is_array()) {
+        for (const auto& linkItem : item["links"]) {
+            if (linkItem.is_string()) {
+                appendUniqueLink(links, linkItem.get<std::string>());
+            }
+        }
+    }
+    const std::string searchQuery = trim(item.value("search_query", ""));
+    if (!searchQuery.empty() && webSearchTool != nullptr) {
+        const ToolResult searchRes = webSearchTool->execute(searchQuery);
+        if (searchRes.success) {
+            extractLinksFromSearchOutput(searchRes.message, links);
+        }
+    }
+}
+
+// Kiểm tra đường dẫn đầu ra trước khi ghi để trả nguyên nhân rõ ràng.
+std::optional<std::string> validateOutputTarget(const std::filesystem::path& outPath) {
+    if (outPath.empty()) {
+        return "Error: Output path for .ics file cannot be empty.";
+    }
+    std::error_code ec;
+    if (std::filesystem::is_directory(outPath, ec)) {
+        return "Error: Output path is a directory, not a file: " + outPath.string();
+    }
+    if (outPath.has_parent_path()) {
+        const auto parent = outPath.parent_path();
+        if (std::filesystem::exists(parent, ec) && !std::filesystem::is_directory(parent, ec)) {
+            return "Error: Parent path is not a directory: " + parent.string();
+        }
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            return "Error: Cannot create parent directory '" + parent.string() + "': " + ec.message();
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
-ICSExporterTool::ICSExporterTool(std::filesystem::path defaultOutputPath,
-                                 std::shared_ptr<ITool> webSearchTool)
-    : defaultOutputPath_(std::move(defaultOutputPath)),
-      webSearchTool_(std::move(webSearchTool)) {}
+ICSExporterTool::ICSExporterTool(
+    std::filesystem::path defaultOutputPath,
+    std::shared_ptr<ITool> webSearchTool,
+    std::shared_ptr<const ScheduleProposalStore> proposalStore,
+    std::shared_ptr<const ITaskRepository> taskRepository
+) : defaultOutputPath_(std::move(defaultOutputPath)),
+    webSearchTool_(std::move(webSearchTool)),
+    proposalStore_(std::move(proposalStore)),
+    taskRepository_(std::move(taskRepository)) {}
 
 std::string_view ICSExporterTool::name() const noexcept {
     return "ics_exporter";
 }
 
 std::string_view ICSExporterTool::description() const noexcept {
-    return "Export study schedule to an RFC 5545 .ics calendar file with study reference URLs. "
-           "Input JSON: {\"output_path\":\"...\",\"events\":[{\"summary\":\"...\",\"start_utc\":\"...\",\"end_utc\":\"...\",\"links\":[...],\"search_query\":\"...\"}]}.";
+    return "Export study schedule to an RFC 5545 .ics calendar file. "
+           "Input JSON: {\"output_path\":\"...\",\"source\":\"proposal\",\"search_query\":\"...\"} "
+           "or {\"output_path\":\"...\",\"events\":[{\"summary\":\"...\",\"start_utc\":\"...\",\"end_utc\":\"...\"}]}.";
 }
 
 ToolResult ICSExporterTool::execute(std::string_view input) {
@@ -122,10 +181,6 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
         return {false, "Error: Invalid JSON payload for ics_exporter."};
     }
 
-    if (!payload.contains("events") || !payload["events"].is_array() || payload["events"].empty()) {
-        return {false, "Error: Field 'events' must be a non-empty array."};
-    }
-
     std::filesystem::path outPath = defaultOutputPath_;
     const std::string customPath = trim(payload.value("output_path", ""));
     if (!customPath.empty()) {
@@ -135,72 +190,114 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
         outPath = customPath;
     }
 
+    const std::string source = trim(payload.value("source", ""));
+    const bool useProposal = (source == "proposal") || (!payload.contains("events") && proposalStore_ != nullptr);
+
     std::vector<IcsEvent> events;
-    events.reserve(payload["events"].size());
 
-    std::size_t index = 0;
-    for (const auto& item : payload["events"]) {
-        ++index;
-        if (!item.is_object()) {
-            return {false, "Error: Each element in 'events' must be a JSON object."};
+    if (useProposal) {
+        if (proposalStore_ == nullptr || !proposalStore_->latestProposal.has_value()) {
+            return {false, "Error: No schedule proposal available to export."};
+        }
+        const SchedulingResult& proposal = *proposalStore_->latestProposal;
+        if (proposal.status == SchedulingStatus::Infeasible) {
+            return {false, "Error: Cannot export an infeasible schedule proposal."};
         }
 
-        const std::string summary = trim(item.value("summary", ""));
-        if (summary.empty()) {
-            return {false, "Error: Event summary cannot be empty."};
-        }
+        std::vector<std::string> sharedLinks;
+        collectLinksFromJson(payload, webSearchTool_.get(), sharedLinks);
 
-        const auto startOpt = parseUtcTime(trim(item.value("start_utc", "")));
-        const auto endOpt = parseUtcTime(trim(item.value("end_utc", "")));
-        if (!startOpt.has_value() || !endOpt.has_value()) {
-            return {false, "Error: Invalid start_utc or end_utc timestamp format."};
-        }
+        std::size_t index = 0;
+        for (const StudySession& session : proposal.proposedSchedule.studySessions) {
+            if (session.status != SessionStatus::Planned || !session.time.isValid()) {
+                continue;
+            }
+            ++index;
 
-        const TimeSlot slot{*startOpt, *endOpt};
-        if (!slot.isValid()) {
-            return {false, "Error: Event TimeSlot is invalid (start_utc must be before end_utc)."};
-        }
-
-        std::vector<std::string> links;
-        if (item.contains("url") && item["url"].is_string()) {
-            appendUniqueLink(links, item["url"].get<std::string>());
-        }
-        if (item.contains("links") && item["links"].is_array()) {
-            for (const auto& linkItem : item["links"]) {
-                if (linkItem.is_string()) {
-                    appendUniqueLink(links, linkItem.get<std::string>());
+            std::string summary = session.taskId;
+            std::string fullDesc = "Task ID: " + session.taskId;
+            if (taskRepository_ != nullptr) {
+                if (const auto taskOpt = taskRepository_->findById(session.taskId); taskOpt.has_value()) {
+                    summary = taskOpt->courseId.empty()
+                        ? taskOpt->title
+                        : ("[" + taskOpt->courseId + "] " + taskOpt->title);
+                    fullDesc = "Task: " + taskOpt->title + " (" + taskOpt->id + ")";
+                    if (!taskOpt->courseId.empty()) {
+                        fullDesc += "\nMon hoc: " + taskOpt->courseId;
+                    }
                 }
             }
+            const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(
+                session.time.end - session.time.start).count();
+            fullDesc += "\nThoi luong: " + std::to_string(minutes) + " phut";
+            appendReferenceLinks(fullDesc, sharedLinks);
+
+            std::string uid = session.id.empty()
+                ? ("session-" + std::to_string(index) + "@eduschedule.agent")
+                : (session.id + "@eduschedule.agent");
+
+            events.push_back(IcsEvent{
+                std::move(uid),
+                std::move(summary),
+                std::move(fullDesc),
+                session.time
+            });
         }
 
-        const std::string searchQuery = trim(item.value("search_query", ""));
-        if (!searchQuery.empty() && webSearchTool_ != nullptr) {
-            const ToolResult searchRes = webSearchTool_->execute(searchQuery);
-            if (searchRes.success) {
-                extractLinksFromSearchOutput(searchRes.message, links);
+        if (events.empty()) {
+            return {false, "Error: Schedule proposal contains no valid Planned study sessions."};
+        }
+    } else {
+        if (!payload.contains("events") || !payload["events"].is_array() || payload["events"].empty()) {
+            return {false, "Error: Field 'events' must be a non-empty array."};
+        }
+
+        events.reserve(payload["events"].size());
+        std::size_t index = 0;
+        for (const auto& item : payload["events"]) {
+            ++index;
+            if (!item.is_object()) {
+                return {false, "Error: Each element in 'events' must be a JSON object."};
             }
-        }
 
-        std::string fullDesc = trim(item.value("description", ""));
-        if (!links.empty()) {
-            if (!fullDesc.empty()) fullDesc += "\n\n";
-            fullDesc += "Tài liệu tham khảo:";
-            for (const auto& link : links) {
-                fullDesc += "\n- " + link;
+            const std::string summary = trim(item.value("summary", ""));
+            if (summary.empty()) {
+                return {false, "Error: Event summary cannot be empty."};
             }
-        }
 
-        std::string uid = trim(item.value("uid", ""));
-        if (uid.empty()) {
-            uid = "session-" + std::to_string(index) + "@eduschedule.agent";
-        }
+            const auto startOpt = parseUtcTime(trim(item.value("start_utc", "")));
+            const auto endOpt = parseUtcTime(trim(item.value("end_utc", "")));
+            if (!startOpt.has_value() || !endOpt.has_value()) {
+                return {false, "Error: Invalid start_utc or end_utc timestamp format."};
+            }
 
-        events.push_back(IcsEvent{
-            std::move(uid),
-            summary,
-            std::move(fullDesc),
-            slot
-        });
+            const TimeSlot slot{*startOpt, *endOpt};
+            if (!slot.isValid()) {
+                return {false, "Error: Event TimeSlot is invalid (start_utc must be before end_utc)."};
+            }
+
+            std::vector<std::string> links;
+            collectLinksFromJson(item, webSearchTool_.get(), links);
+
+            std::string fullDesc = trim(item.value("description", ""));
+            appendReferenceLinks(fullDesc, links);
+
+            std::string uid = trim(item.value("uid", ""));
+            if (uid.empty()) {
+                uid = "session-" + std::to_string(index) + "@eduschedule.agent";
+            }
+
+            events.push_back(IcsEvent{
+                std::move(uid),
+                summary,
+                std::move(fullDesc),
+                slot
+            });
+        }
+    }
+
+    if (const auto pathErr = validateOutputTarget(outPath); pathErr.has_value()) {
+        return {false, *pathErr};
     }
 
     if (!IcsExporter::saveToFile(outPath, events)) {
