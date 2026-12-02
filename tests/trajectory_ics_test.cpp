@@ -69,8 +69,8 @@ int main() {
     check(jsonOut["steps"][0]["action"]["tool"] == "schedule_solver", "Sai ten tool trong Step 1");
 
     const std::filesystem::path tempJsonPath = "test_trajectory_task16.json";
-    const bool jsonSaved = traj.saveToFile(tempJsonPath);
-    check(jsonSaved, "Khong the luu file JSON tam");
+    const auto jsonSaved = traj.saveToFile(tempJsonPath);
+    check(jsonSaved.has_value(), "Khong the luu file JSON tam");
     check(std::filesystem::exists(tempJsonPath), "File JSON tam khong ton tai");
     std::filesystem::remove(tempJsonPath);
     std::print("[PASS] trajectory.cpp xuat JSON va luu file chinh xac.\n");

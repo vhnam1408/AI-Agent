@@ -336,5 +336,10 @@ if(BUILD_TESTING)
             COMMAND ${Python3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/ollama_http_test.py
                 $<TARGET_FILE:ai_agent> $<TARGET_FILE:ollama_client_smoke_test>)
+        add_test(NAME run_eval_cli
+            COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_eval_cli_test.py
+                $<TARGET_FILE:run_eval>
+                ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/tasks.json)
     endif()
 endif()

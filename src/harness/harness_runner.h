@@ -6,6 +6,7 @@
 #include "agent/agent_loop.h"
 
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -26,6 +27,7 @@ struct BenchmarkResult {
     EvaluationResult evaluation;
     bool passed = false;
     bool trajectory_saved = false;
+    std::string trajectory_error; // Rỗng nếu lưu trajectory thành công
     long long duration_ms = 0;
 };
 
@@ -54,7 +56,8 @@ struct BatchSummary {
                 {"total_tokens", tokens_json(r.trajectory.totalTokens())},
                 {"feedback", r.evaluation.feedback},
                 {"failure_reason", r.evaluation.failure_reason},
-                {"trajectory_saved", r.trajectory_saved}
+                {"trajectory_saved", r.trajectory_saved},
+                {"trajectory_error", r.trajectory_error}
             });
         }
         return {
@@ -80,6 +83,10 @@ class HarnessRunner {
 public:
     // Tạo một Agent mới cho mỗi task để lịch sử và hook không dính giữa các ca.
     using AgentFactory = std::function<std::unique_ptr<AgentLoop>(const BenchmarkTask&)>;
+
+    // Callback tùy chọn báo tiến độ ngay sau khi mỗi ca trong batch hoàn tất.
+    using ProgressCallback = std::function<void(std::size_t index, std::size_t total,
+                                                const BenchmarkResult& result)>;
 
     HarnessRunner(
         std::shared_ptr<IEnvironment> environment,
@@ -163,8 +170,12 @@ public:
             ? EvaluationResult{false, 0.0, "Agent bị ngắt bởi exception.", abortReason}
             : evaluator_->evaluate(trajectory, task);
 
-        result.trajectory_saved =
+        const auto saveResult =
             trajectory.saveToFile(outputDirectory_ / ("trajectory_" + task.id + ".json"));
+        result.trajectory_saved = saveResult.has_value();
+        if (!saveResult) {
+            result.trajectory_error = saveResult.error();
+        }
         result.trajectory = std::move(trajectory);
         result.evaluation = std::move(evalResult);
         result.passed = result.evaluation.passed;
@@ -174,40 +185,70 @@ public:
 
     // Chạy cả tập task trên một Agent dùng chung.
     BatchSummary runBatch(AgentLoop& agent, const std::vector<BenchmarkTask>& tasks,
-                          std::string_view modelName = "default_model") {
+                          std::string_view modelName = "default_model",
+                          const ProgressCallback& onTaskDone = {}) {
         BatchSummary summary;
         long long totalLatency = 0;
-        for (const auto& task : tasks) {
-            addResult(summary, runTask(agent, task, modelName), totalLatency);
+        const std::size_t total = tasks.size();
+        for (std::size_t i = 0; i < total; ++i) {
+            BenchmarkResult res = runTask(agent, tasks[i], modelName);
+            if (onTaskDone) onTaskDone(i + 1, total, res);
+            addResult(summary, std::move(res), totalLatency);
         }
         return finalize(std::move(summary), totalLatency);
     }
 
     // Chạy cả tập task, mỗi task dùng Agent riêng do factory tạo.
     BatchSummary runBatch(const AgentFactory& factory, const std::vector<BenchmarkTask>& tasks,
-                          std::string_view modelName = "default_model") {
+                          std::string_view modelName = "default_model",
+                          const ProgressCallback& onTaskDone = {}) {
         BatchSummary summary;
         long long totalLatency = 0;
-        for (const auto& task : tasks) {
-            const auto agent = factory(task);
-            addResult(summary, runTask(*agent, task, modelName), totalLatency);
+        const std::size_t total = tasks.size();
+        for (std::size_t i = 0; i < total; ++i) {
+            const auto agent = factory(tasks[i]);
+            BenchmarkResult res = runTask(*agent, tasks[i], modelName);
+            if (onTaskDone) onTaskDone(i + 1, total, res);
+            addResult(summary, std::move(res), totalLatency);
         }
         return finalize(std::move(summary), totalLatency);
     }
 
-    // Ghi eval_summary.json; trả false nếu không ghi được file.
-    static bool saveSummary(const BatchSummary& summary, std::string_view modelName,
-                            const std::filesystem::path& filePath) {
+    // Ghi eval_summary.json; trả chuỗi lỗi kèm đường dẫn nếu thất bại.
+    [[nodiscard]] static std::expected<void, std::string> saveSummary(
+        const BatchSummary& summary, std::string_view modelName,
+        const std::filesystem::path& filePath) {
+        if (filePath.empty()) {
+            return std::unexpected("Khong the luu eval_summary: duong dan file rong");
+        }
         try {
             if (filePath.has_parent_path()) {
-                std::filesystem::create_directories(filePath.parent_path());
+                std::error_code ec;
+                std::filesystem::create_directories(filePath.parent_path(), ec);
+                if (ec) {
+                    return std::unexpected("Khong tao duoc thu muc '"
+                                           + filePath.parent_path().string() + "': " + ec.message());
+                }
             }
-            std::ofstream out(filePath);
-            if (!out.is_open()) return false;
+            std::ofstream out(filePath, std::ios::binary);
+            if (!out.is_open()) {
+                return std::unexpected("Khong mo duoc file summary de ghi: " + filePath.string());
+            }
             out << summary.toJson(modelName).dump(2) << '\n';
-            return out.good();
+            out.flush();
+            if (!out.good()) {
+                return std::unexpected("Ghi du lieu summary that bai: " + filePath.string());
+            }
+            out.close();
+            if (out.fail()) {
+                return std::unexpected("Dong file summary that bai: " + filePath.string());
+            }
+            return {};
+        } catch (const std::exception& error) {
+            return std::unexpected("Loi khi luu eval_summary '" + filePath.string()
+                                   + "': " + error.what());
         } catch (...) {
-            return false;
+            return std::unexpected("Loi khong xac dinh khi luu eval_summary: " + filePath.string());
         }
     }
 

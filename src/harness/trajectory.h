@@ -3,6 +3,7 @@
 #include "scheduler/scheduler.h"
 
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <optional>
@@ -71,8 +72,9 @@ public:
     // Chuyển toàn bộ Trajectory sang cấu trúc JSON chuẩn của đề tài
     [[nodiscard]] nlohmann::json toJson() const;
 
-    // Lưu file JSON xuống ổ đĩa an toàn
-    [[nodiscard]] bool saveToFile(const std::filesystem::path& filePath) const;
+    // Lưu file JSON xuống ổ đĩa; trả chuỗi lỗi kèm đường dẫn nếu thất bại.
+    [[nodiscard]] std::expected<void, std::string> saveToFile(
+        const std::filesystem::path& filePath) const;
 
 private:
     std::string taskId_;

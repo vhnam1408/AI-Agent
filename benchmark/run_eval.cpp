@@ -1,10 +1,11 @@
-// Runner benchmark offline: nạp tasks.json, chạy từng ca với FakeLLM và Tool giả,
-// rồi xuất trajectory_<task_id>.json và eval_summary.json. Không cần Ollama.
+// Batch CLI đánh giá benchmark: nạp tasks.json, chạy từng ca qua HarnessRunner,
+// in tiến độ trực tiếp và xuất trajectory_<task_id>.json cùng eval_summary.json.
 #include "agent/ToolRegistry.h"
 #include "agent/agent_loop.h"
 #include "harness/harness_runner.h"
 
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -20,13 +21,26 @@ using Json = nlohmann::json;
 
 namespace {
 
-constexpr std::string_view kModelName = "fake-offline";
+constexpr int kExitOk = 0;
+constexpr int kExitInputError = 1;
+constexpr int kExitTaskFailed = 2;
+constexpr int kExitWriteError = 3;
+
+struct CliOptions {
+    std::filesystem::path tasksPath = "benchmark/tasks.json";
+    std::filesystem::path outputDir = "output/benchmark";
+    std::string mode = "offline";
+    std::string model = "fake-offline";
+    std::string url = "http://localhost:11434";
+    bool showHelp = false;
+};
 
 // LLM giả phát lần lượt các câu trả lời trong fake_script của task.
 // total_tokens để 0 vì dữ liệu giả không phải số liệu của API thật.
 class ScriptedLLM final : public LLMClient {
 public:
-    explicit ScriptedLLM(std::vector<std::string> script) : script_(std::move(script)) {}
+    ScriptedLLM(std::vector<std::string> script, std::string modelName)
+        : script_(std::move(script)), modelName_(std::move(modelName)) {}
 
     LLMResult chat(const std::vector<ChatMessage>&) override {
         if (next_ >= script_.size()) {
@@ -34,7 +48,7 @@ public:
         }
         LLMResponse response;
         response.content = script_[next_++];
-        response.model_used = std::string(kModelName);
+        response.model_used = modelName_;
         return response;
     }
     void set_config(const LLMConfig& config) override { config_ = config; }
@@ -42,6 +56,7 @@ public:
 
 private:
     std::vector<std::string> script_;
+    std::string modelName_;
     std::size_t next_ = 0;
     LLMConfig config_;
 };
@@ -161,32 +176,87 @@ std::vector<LoadedTask> loadTasks(const std::filesystem::path& path) {
     return loaded;
 }
 
+// Kiểm tra khả năng ghi thư mục output trước khi chạy batch để báo lỗi sớm (mã thoát 3).
+std::expected<void, std::string> verifyOutputWritable(const std::filesystem::path& outputDir) {
+    if (outputDir.empty()) {
+        return std::unexpected("Duong dan --output khong duoc rong");
+    }
+    std::error_code ec;
+    if (std::filesystem::exists(outputDir, ec) && !std::filesystem::is_directory(outputDir, ec)) {
+        return std::unexpected("Duong dan --output khong phai thu muc: " + outputDir.string());
+    }
+    std::filesystem::create_directories(outputDir, ec);
+    if (ec) {
+        return std::unexpected("Khong tao duoc thu muc output '" + outputDir.string()
+                               + "': " + ec.message());
+    }
+    const auto probe = outputDir / ".run_eval_write_probe.tmp";
+    std::ofstream out(probe, std::ios::binary);
+    if (!out.is_open()) {
+        return std::unexpected("Thu muc output khong co quyen ghi: " + outputDir.string());
+    }
+    out << "ok";
+    out.flush();
+    const bool ok = out.good();
+    out.close();
+    std::filesystem::remove(probe, ec);
+    if (!ok) {
+        return std::unexpected("Ghi thu vao thu muc output that bai: " + outputDir.string());
+    }
+    return {};
+}
+
+CliOptions parseArgs(int argc, char* argv[]) {
+    CliOptions opts;
+    for (int i = 1; i < argc; ++i) {
+        const std::string option = argv[i];
+        if (option == "--help") {
+            opts.showHelp = true;
+            return opts;
+        }
+        if (i + 1 >= argc) throw std::invalid_argument("Thieu gia tri cho " + option);
+        const std::string value = argv[++i];
+        if (option == "--tasks") opts.tasksPath = value;
+        else if (option == "--output") opts.outputDir = value;
+        else if (option == "--mode") opts.mode = value;
+        else if (option == "--model") opts.model = value;
+        else if (option == "--url") opts.url = value;
+        else throw std::invalid_argument("Tham so khong hop le: " + option);
+    }
+    if (opts.mode != "offline" && opts.mode != "ollama") {
+        throw std::invalid_argument("--mode chi nhan 'offline' hoac 'ollama': " + opts.mode);
+    }
+    if (opts.model.empty()) throw std::invalid_argument("--model khong duoc rong");
+    if (opts.url.empty()) throw std::invalid_argument("--url khong duoc rong");
+    return opts;
+}
+
 void printUsage() {
     std::cout << "run_eval [--tasks benchmark/tasks.json] [--output output/benchmark]\n"
-                 "Chay benchmark offline bang FakeLLM; moi task can truong fake_script.\n"
-                 "Exit code: 0 tat ca dat, 2 co ca truot, 1 loi dau vao.\n";
+                 "         [--mode offline|ollama] [--model fake-offline]\n"
+                 "         [--url http://localhost:11434] [--help]\n"
+                 "Chay danh sach benchmark va xuat trajectory_<id>.json + eval_summary.json.\n"
+                 "Exit code: 0 dat het, 1 loi dau vao/che do chua ho tro, 2 co ca truot, 3 loi ghi file.\n";
 }
 
 } // namespace
 
 int main(int argc, char* argv[]) {
     try {
-        std::filesystem::path tasksPath = "benchmark/tasks.json";
-        std::filesystem::path outputDir = "output/benchmark";
-        for (int i = 1; i < argc; ++i) {
-            const std::string option = argv[i];
-            if (option == "--help") {
-                printUsage();
-                return 0;
-            }
-            if (i + 1 >= argc) throw std::invalid_argument("Thieu gia tri cho " + option);
-            const std::string value = argv[++i];
-            if (option == "--tasks") tasksPath = value;
-            else if (option == "--output") outputDir = value;
-            else throw std::invalid_argument("Tham so khong hop le: " + option);
+        const CliOptions opts = parseArgs(argc, argv);
+        if (opts.showHelp) {
+            printUsage();
+            return kExitOk;
         }
 
-        const auto loaded = loadTasks(tasksPath);
+        if (opts.mode == "ollama") {
+            std::cerr << "Loi run_eval: che do --mode ollama (model=" << opts.model
+                      << ", url=" << opts.url
+                      << ") chua duoc kich hoat vi chua co bo ToolRegistry tool that dung chung.\n";
+            return kExitInputError;
+        }
+
+        const auto loaded = loadTasks(opts.tasksPath);
         std::vector<BenchmarkTask> tasks;
         std::unordered_map<std::string, std::vector<std::string>> scripts;
         for (const auto& entry : loaded) {
@@ -201,30 +271,54 @@ int main(int argc, char* argv[]) {
             tasks.push_back(entry.task);
         }
 
-        HarnessRunner runner(nullptr, std::make_shared<KeywordEvaluator>(), outputDir);
-        const auto factory = [&scripts](const BenchmarkTask& task) {
-            return std::make_unique<OfflineAgent>(
-                std::make_shared<ScriptedLLM>(scripts.at(task.id)), task.max_steps);
-        };
-        const BatchSummary summary = runner.runBatch(factory, tasks, kModelName);
-
-        for (const auto& r : summary.results) {
-            std::cout << (r.passed ? "[PASS] " : "[FAIL] ") << r.task_id << " status=" << r.agent_status
-                      << " steps=" << r.trajectory.stepCount() << " score=" << r.evaluation.score;
-            if (!r.passed) std::cout << " reason=" << r.evaluation.failure_reason;
-            std::cout << '\n';
+        if (const auto writable = verifyOutputWritable(opts.outputDir); !writable) {
+            std::cerr << "Loi ghi file: " << writable.error() << '\n';
+            return kExitWriteError;
         }
+
+        HarnessRunner runner(nullptr, std::make_shared<KeywordEvaluator>(), opts.outputDir);
+        const auto factory = [&scripts, &opts](const BenchmarkTask& task) {
+            return std::make_unique<OfflineAgent>(
+                std::make_shared<ScriptedLLM>(scripts.at(task.id), opts.model), task.max_steps);
+        };
+
+        const auto onTaskDone = [](std::size_t index, std::size_t total, const BenchmarkResult& r) {
+            std::cout << "[" << index << "/" << total << "] "
+                      << (r.passed ? "[PASS] " : "[FAIL] ") << r.task_id
+                      << " status=" << r.agent_status
+                      << " steps=" << r.trajectory.stepCount()
+                      << " score=" << r.evaluation.score;
+            if (!r.passed) std::cout << " reason=" << r.evaluation.failure_reason;
+            std::cout << '\n' << std::flush;
+            if (!r.trajectory_saved) {
+                std::cerr << "Loi ghi trajectory cho " << r.task_id << ": "
+                          << r.trajectory_error << '\n';
+            }
+        };
+
+        const BatchSummary summary = runner.runBatch(factory, tasks, opts.model, onTaskDone);
         std::cout << "Passed " << summary.passed_tasks << "/" << summary.total_tasks
                   << " (" << summary.success_rate << "%)\n";
 
-        const auto summaryPath = outputDir / "eval_summary.json";
-        if (!HarnessRunner::saveSummary(summary, kModelName, summaryPath)) {
-            throw std::runtime_error("Khong ghi duoc " + summaryPath.string());
+        const auto summaryPath = opts.outputDir / "eval_summary.json";
+        if (const auto saved = HarnessRunner::saveSummary(summary, opts.model, summaryPath); !saved) {
+            std::cerr << "Loi ghi file: " << saved.error() << '\n';
+            return kExitWriteError;
         }
         std::cout << "Da ghi " << summaryPath.string() << '\n';
-        return summary.passed_tasks == summary.total_tasks ? 0 : 2;
+
+        bool hasWriteError = false;
+        for (const auto& r : summary.results) {
+            if (!r.trajectory_saved) {
+                hasWriteError = true;
+                break;
+            }
+        }
+        if (hasWriteError) return kExitWriteError;
+
+        return summary.passed_tasks == summary.total_tasks ? kExitOk : kExitTaskFailed;
     } catch (const std::exception& error) {
         std::cerr << "Loi run_eval: " << error.what() << '\n';
-        return 1;
+        return kExitInputError;
     }
 }

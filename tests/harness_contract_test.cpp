@@ -225,12 +225,14 @@ int main() {
               "Tong ket batch sai");
 
         const auto summaryPath = outDir / "batch" / "eval_summary.json";
-        check(HarnessRunner::saveSummary(summary, "fake-harness", summaryPath), "Khong ghi duoc eval_summary");
+        const auto savedSummary = HarnessRunner::saveSummary(summary, "fake-harness", summaryPath);
+        check(savedSummary.has_value(), "Khong ghi duoc eval_summary");
         const Json saved = readJson(summaryPath);
         check(saved["model"] == "fake-harness" && saved["total_tasks"] == 2, "Sai truong tong trong summary");
         check(saved["total_tokens"] == 8, "Tong token phai cong tu cac buoc co du lieu");
         check(saved["results"].size() == 2 && saved["results"][0]["passed"] == true
                   && saved["results"][1]["passed"] == false, "Sai ket qua tung task");
+        check(saved["results"][0]["trajectory_error"] == "", "Ca ghi thanh cong phai co trajectory_error rong");
         check(!saved["results"][1]["failure_reason"].get<std::string>().empty(), "Ca truot phai co failure_reason");
 
         const BatchSummary empty = runner.runBatch(factory, {}, "fake-harness");
@@ -240,6 +242,54 @@ int main() {
               "Batch rong phai ra summary hop le");
     }
     std::cout << "[PASS] Batch va eval_summary.json, ke ca batch rong.\n";
+
+    // 9. Loi ghi file (std::expected) cho Trajectory, runTask va saveSummary
+    {
+        const auto blocker = outDir / "file_blocker";
+        std::filesystem::create_directories(outDir, ec);
+        {
+            std::ofstream f(blocker, std::ios::binary);
+            f << "block";
+        }
+
+        const auto badTrajPath = blocker / "trajectory_bad.json";
+        const auto trajRes = traj.saveToFile(badTrajPath);
+        check(!trajRes.has_value(), "saveToFile phai bao loi khi duong dan bi chan boi file thuong");
+        check(trajRes.error().find("file_blocker") != std::string::npos,
+              "Thong bao loi saveToFile phai chua duong dan bi loi");
+
+        HarnessRunner badRunner(nullptr, nullptr, blocker);
+        AgentLoop agent(std::make_shared<FakeLLM>(R"({"final_answer":"EduSchedule-Agent"})", 3), 3);
+        const BenchmarkResult res = badRunner.runTask(agent, makeTask("T_IOERR", {"EduSchedule"}));
+        check(!res.trajectory_saved, "trajectory_saved phai la false khi ghi that bai");
+        check(!res.trajectory_error.empty() && res.trajectory_error.find("file_blocker") != std::string::npos,
+              "trajectory_error phai ghi ro ly do va duong dan");
+
+        const auto badSummary = HarnessRunner::saveSummary(BatchSummary{}, "fake-harness", blocker / "eval_summary.json");
+        check(!badSummary.has_value() && badSummary.error().find("file_blocker") != std::string::npos,
+              "saveSummary phai tra loi chi tiet khi ghi that bai");
+    }
+    std::cout << "[PASS] Bao loi ghi file chi tiet bang std::expected.\n";
+
+    // 10. Xac nhan tach roi StepHook sau khi runTask ket thuc
+    {
+        class HookProbeAgent final : public AgentLoop {
+        public:
+            explicit HookProbeAgent(std::shared_ptr<LLMClient> llm) : AgentLoop(std::move(llm), 3) {}
+            [[nodiscard]] bool hookIsSet() const { return static_cast<bool>(step_hook_); }
+        };
+
+        HarnessRunner runner(nullptr, nullptr, outDir / "detach");
+        HookProbeAgent agent(std::make_shared<FakeLLM>(R"({"final_answer":"EduSchedule-Agent"})", 2));
+        const BenchmarkResult res = runner.runTask(agent, makeTask("T_DETACH", {"EduSchedule"}));
+        check(res.passed && !agent.hookIsSet(), "Hook phai duoc go sau khi runTask hoan thanh");
+
+        // Chay lai agent ben ngoai Harness khong duoc ghi them vao trajectory cu.
+        const std::string secondAnswer = agent.run("Chay doc lap");
+        check(secondAnswer == "EduSchedule-Agent" && res.trajectory.stepCount() == 1,
+              "Agent chay doc lap sau runTask phai hoan toan tach roi khoi Harness");
+    }
+    std::cout << "[PASS] Tach roi StepHook sau runTask.\n";
 
     std::filesystem::remove_all(outDir, ec);
     std::cout << "=== TAT CA TEST HARNESS CONTRACT DA VUOT QUA ===\n";
