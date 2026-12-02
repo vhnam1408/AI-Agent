@@ -66,6 +66,7 @@ endif()
 add_library(agent_core STATIC
     src/agent/agent_loop.cpp
     src/agent/tool_registry.cpp
+    src/agent/SkillLoader.cpp
     src/client/tool_parser.cpp
 )
 target_include_directories(agent_core PUBLIC
@@ -214,6 +215,76 @@ if(BUILD_TESTING)
         COMMAND ics_exporter_tool_test
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+    add_executable(task18_exec_dag_test
+        tests/task18_exec_dag_test.cpp
+        src/tools/exec_tool.cpp
+        src/tools/dependency_dag.cpp
+    )
+    target_include_directories(task18_exec_dag_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME task18_exec_dag COMMAND task18_exec_dag_test)
+
+    add_executable(task22_decomposer_bootstrapper_test
+        tests/task22_decomposer_bootstrapper_test.cpp
+        src/tools/task_decomposer.cpp
+        src/tools/dependency_dag.cpp
+        src/models/Task.cpp
+        src/models/TaskRepository.cpp
+    )
+    target_include_directories(task22_decomposer_bootstrapper_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME task22_decomposer_bootstrapper COMMAND task22_decomposer_bootstrapper_test)
+
+    add_executable(task26_tool_registry_repository_test
+        tests/task26_tool_registry_repository_test.cpp
+        src/agent/tool_registry.cpp
+        src/tools/TaskLookupTool.cpp
+        src/tools/task_management_tool.cpp
+        src/tools/task_decomposer.cpp
+        src/tools/dependency_dag.cpp
+        src/models/Task.cpp
+        src/models/TaskRepository.cpp
+    )
+    target_include_directories(task26_tool_registry_repository_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME task26_tool_registry_repository COMMAND task26_tool_registry_repository_test)
+
+    # TASK-30: kiểm thử luồng FileTool -> TaskRepository -> ScheduleSolverTool.
+    add_executable(task30_file_repo_scheduler_integration_test
+        tests/task30_file_repo_scheduler_integration_test.cpp
+        src/tools/file_tool.cpp
+        src/models/Task.cpp
+        src/models/TaskRepository.cpp
+    )
+    target_link_libraries(task30_file_repo_scheduler_integration_test
+        PRIVATE agent_core scheduler_core)
+    add_test(
+        NAME task30_file_repo_scheduler_integration
+        COMMAND task30_file_repo_scheduler_integration_test)
+
+    add_executable(core02_skill_loader_registry_test
+        tests/core02_skill_loader_registry_test.cpp
+        src/agent/SkillLoader.cpp
+        src/agent/tool_registry.cpp
+        src/models/Task.cpp
+        src/models/TaskRepository.cpp
+        src/tools/file_tool.cpp
+        src/tools/TaskLookupTool.cpp
+        src/tools/task_management_tool.cpp
+        src/tools/task_decomposer.cpp
+        src/tools/dependency_dag.cpp
+    )
+    target_include_directories(core02_skill_loader_registry_test PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME core02_skill_loader_registry COMMAND core02_skill_loader_registry_test)
 
     add_executable(ollama_client_smoke_test
         tests/ollama_client_smoke_test.cpp
