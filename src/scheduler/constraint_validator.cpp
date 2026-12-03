@@ -50,15 +50,6 @@ void append(
     );
 }
 
-std::chrono::minutes localMinuteOfDay(
-    TimePoint point,
-    std::chrono::minutes utcOffset
-) {
-    const TimePoint shifted = point + utcOffset;
-    const auto day = std::chrono::floor<std::chrono::days>(shifted);
-    return std::chrono::duration_cast<std::chrono::minutes>(shifted - day);
-}
-
 bool isInsideStudyWindow(
     const TimeSlot& slot,
     const DailyStudyWindow& window
@@ -66,15 +57,11 @@ bool isInsideStudyWindow(
     const TimePoint shiftedStart = slot.start + window.utcOffset;
     const TimePoint shiftedEnd = slot.end + window.utcOffset;
     const auto startDay = std::chrono::floor<std::chrono::days>(shiftedStart);
-    const auto endDay = std::chrono::floor<std::chrono::days>(shiftedEnd);
 
-    if (startDay != endDay) {
-        return false;
-    }
-
-    const auto startMinute = localMinuteOfDay(slot.start, window.utcOffset);
-    const auto endMinute = localMinuteOfDay(slot.end, window.utcOffset);
-    return startMinute >= window.start && endMinute <= window.end;
+    // Compare absolute boundaries without truncating seconds. An end at
+    // midnight is valid when the configured window ends at 24:00.
+    return shiftedStart >= startDay + window.start
+        && shiftedEnd <= startDay + window.end;
 }
 
 } // namespace
@@ -251,14 +238,29 @@ ValidationResult ConstraintValidator::validateSchedule(
             }
         );
 
-        if (currentIt == currentSchedule.studySessions.end()) {
+        const bool isNew =
+            currentIt == currentSchedule.studySessions.end();
+        const bool isChangedPlanned =
+            !isNew
+            && session.status == SessionStatus::Planned
+            && !sameStudySession(*currentIt, session);
+        const bool isRetainedPlanned =
+            !isNew && !isChangedPlanned
+            && session.status == SessionStatus::Planned
+            && session.time.end > now;
+
+        if (isNew || isChangedPlanned || isRetainedPlanned) {
+            // Retained future work must still respect current constraints.
+            // An unchanged session already in progress may start before now.
+            const TimePoint validationNow = isRetainedPlanned
+                ? std::min(now, session.time.start) : now;
             append(
                 result,
                 validateStudySession(
                     session,
                     proposedSchedule,
                     *task,
-                    now
+                    validationNow
                 )
             );
         }
@@ -294,18 +296,39 @@ ValidationResult ConstraintValidator::validateSchedule(
                 || dependency->status == TaskStatus::Done) {
                 continue;
             }
+            const bool dependencyEligible =
+                (dependency->status == TaskStatus::Todo
+                    || dependency->status == TaskStatus::InProgress)
+                && dependency->estimatedMinutes > 0
+                && dependency->remainingMinutes >= 0
+                && dependency->remainingMinutes <= dependency->estimatedMinutes;
+            if (dependencyEligible && dependency->remainingMinutes == 0) {
+                continue;
+            }
 
             std::optional<TimePoint> dependencyEnd;
             std::optional<TimePoint> taskStart;
+            std::chrono::minutes dependencyPlannedMinutes{0};
+
             for (const StudySession& session : proposedSchedule.studySessions) {
-                if (!occupiesTime(session.status)) {
+                // Completed/past sessions are history. Current remaining work
+                // determines the prerequisite allocation for future sessions.
+                if (session.status != SessionStatus::Planned
+                    || session.time.end <= now) {
                     continue;
                 }
+
                 if (session.taskId == dependencyId) {
                     dependencyEnd = dependencyEnd.has_value()
                         ? std::max(*dependencyEnd, session.time.end)
                         : session.time.end;
+
+                    dependencyPlannedMinutes +=
+                        std::chrono::duration_cast<std::chrono::minutes>(
+                            session.time.end - session.time.start
+                        );
                 }
+
                 if (session.taskId == task.id) {
                     taskStart = taskStart.has_value()
                         ? std::min(*taskStart, session.time.start)
@@ -313,12 +336,17 @@ ValidationResult ConstraintValidator::validateSchedule(
                 }
             }
 
-            if (dependencyEnd.has_value() && taskStart.has_value()
-                && *taskStart < *dependencyEnd) {
+            if (taskStart.has_value()
+                && (!dependencyEligible
+                    || !dependencyEnd.has_value()
+                    || *taskStart < *dependencyEnd
+                    || dependencyPlannedMinutes
+                        < std::chrono::minutes{dependency->remainingMinutes})) {
                 result.add({
                     ConstraintViolationCode::DependencyOrderViolation,
-                    "Task " + task.id + " starts before dependency "
-                        + dependencyId + " finishes",
+                    "Task " + task.id
+                        + " depends on task " + dependencyId
+                        + " which is not fully scheduled before it",
                     task.id,
                     std::nullopt
                 });

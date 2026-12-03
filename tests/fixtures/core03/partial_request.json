@@ -1,0 +1,27 @@
+{
+  "command": {
+    "operation": "preview"
+  },
+  "current_schedule": {
+    "fixed_events": [],
+    "study_sessions": []
+  },
+  "display_timezone": "UTC+07:00",
+  "kind": "demo_input_snapshot",
+  "now_utc_seconds": 1795741200,
+  "planning_end_utc_seconds": 1795744800,
+  "tasks": [
+    {
+      "course_id": "OOP",
+      "dependencies": [],
+      "estimated_minutes": 120,
+      "official_deadline_utc_seconds": 1795744800,
+      "priority": "High",
+      "remaining_minutes": 120,
+      "status": "Todo",
+      "task_id": "SHORT",
+      "title": "Two hours before 09:00"
+    }
+  ],
+  "time_format": "unix_seconds_utc"
+}

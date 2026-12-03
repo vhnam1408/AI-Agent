@@ -1,0 +1,76 @@
+{
+  "committed": false,
+  "display_timezone": "UTC+07:00",
+  "error": null,
+  "operation": "recovery_preview",
+  "planning_window": {
+    "end_utc_seconds": 1795755600,
+    "start_utc_seconds": 1795741200
+  },
+  "preview_only": true,
+  "proposed_schedule": {
+    "fixed_events": [
+      {
+        "end_utc_seconds": 1795743000,
+        "id": "class",
+        "start_utc_seconds": 1795741200,
+        "title": "Class"
+      }
+    ],
+    "study_sessions": [
+      {
+        "end_utc_seconds": 1795741200,
+        "id": "missed",
+        "is_locked": false,
+        "start_utc_seconds": 1795737600,
+        "status": "Missed",
+        "task_id": "T1"
+      },
+      {
+        "end_utc_seconds": 1795748400,
+        "id": "locked",
+        "is_locked": true,
+        "start_utc_seconds": 1795744800,
+        "status": "Planned",
+        "task_id": "T2"
+      },
+      {
+        "end_utc_seconds": 1795744800,
+        "id": "session-T1-1",
+        "is_locked": false,
+        "start_utc_seconds": 1795743000,
+        "status": "Planned",
+        "task_id": "T1"
+      },
+      {
+        "end_utc_seconds": 1795750200,
+        "id": "session-T1-2",
+        "is_locked": false,
+        "start_utc_seconds": 1795748400,
+        "status": "Planned",
+        "task_id": "T1"
+      }
+    ]
+  },
+  "reasons": [
+    "Recovery preview for Missed session missed; confirmation is required before commit",
+    "Task T1: recovered 60 minutes; retained Planned 0 minutes"
+  ],
+  "requires_confirmation": true,
+  "schema_version": 1,
+  "status": "Scheduled",
+  "tasks": [
+    {
+      "official_deadline_utc_seconds": 1795755600,
+      "remaining_minutes": 60,
+      "task_id": "T1"
+    },
+    {
+      "official_deadline_utc_seconds": 1795762800,
+      "remaining_minutes": 60,
+      "task_id": "T2"
+    }
+  ],
+  "time_format": "unix_seconds_utc",
+  "unscheduled_tasks": []
+}
