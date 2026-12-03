@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../agent/Tool.h"
+#include "../models/TaskRepository.h"
+#include "ScheduleProposalStore.h"
 
 #include <filesystem>
 #include <memory>
@@ -8,31 +10,17 @@
 
 namespace edu_schedule {
 
-// ============================================================================
-// ICSExporterTool: Tool 8 xuất lịch học chuẩn RFC 5545 (.ics) kèm link tài liệu
-//
-// Tên đăng ký trong ToolRegistry: "ics_exporter"
-// Đầu vào JSON cho execute():
-//   {
-//     "output_path": "schedule_output.ics",
-//     "events": [
-//       {
-//         "uid": "oop-01@eduschedule.agent",
-//         "summary": "Học OOP - Design Patterns",
-//         "description": "Ôn tập Repository & Strategy",
-//         "start_utc": "2026-11-09T01:00:00Z",
-//         "end_utc": "2026-11-09T03:00:00Z",
-//         "links": ["https://refactoring.guru/design-patterns"],
-//         "search_query": "C++20"
-//       }
-//     ]
-//   }
-// ============================================================================
+// Tool 8 xuất lịch học chuẩn RFC 5545 (.ics), hỗ trợ cả 2 nguồn:
+// - Truyền trực tiếp mảng "events" trong JSON.
+// - Xuất trực tiếp từ lịch thật trong ScheduleProposalStore (kết hợp ITaskRepository
+//   để lấy tiêu đề/môn học và WebSearchTool để đính kèm link tài liệu tham khảo).
 class ICSExporterTool final : public ITool {
 public:
     explicit ICSExporterTool(
         std::filesystem::path defaultOutputPath = "schedule_output.ics",
-        std::shared_ptr<ITool> webSearchTool = nullptr
+        std::shared_ptr<ITool> webSearchTool = nullptr,
+        std::shared_ptr<const ScheduleProposalStore> proposalStore = nullptr,
+        std::shared_ptr<const ITaskRepository> taskRepository = nullptr
     );
 
     [[nodiscard]] std::string_view name() const noexcept override;
@@ -42,6 +30,8 @@ public:
 private:
     std::filesystem::path defaultOutputPath_;
     std::shared_ptr<ITool> webSearchTool_;
+    std::shared_ptr<const ScheduleProposalStore> proposalStore_;
+    std::shared_ptr<const ITaskRepository> taskRepository_;
 };
 
 using IcsExporterTool = ICSExporterTool;

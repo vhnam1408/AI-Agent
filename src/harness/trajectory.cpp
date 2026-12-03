@@ -77,19 +77,39 @@ nlohmann::json Trajectory::toJson() const {
     return j;
 }
 
-bool Trajectory::saveToFile(const std::filesystem::path& filePath) const {
+std::expected<void, std::string> Trajectory::saveToFile(
+    const std::filesystem::path& filePath) const {
+    if (filePath.empty()) {
+        return std::unexpected("Khong the luu trajectory: duong dan file rong");
+    }
     try {
         if (filePath.has_parent_path()) {
-            std::filesystem::create_directories(filePath.parent_path());
+            std::error_code ec;
+            std::filesystem::create_directories(filePath.parent_path(), ec);
+            if (ec) {
+                return std::unexpected("Khong tao duoc thu muc '" + filePath.parent_path().string()
+                                       + "': " + ec.message());
+            }
         }
-        std::ofstream outFile(filePath);
+        std::ofstream outFile(filePath, std::ios::binary);
         if (!outFile.is_open()) {
-            return false;
+            return std::unexpected("Khong mo duoc file trajectory de ghi: " + filePath.string());
         }
         outFile << toJson().dump(2) << '\n';
-        return outFile.good();
+        outFile.flush();
+        if (!outFile.good()) {
+            return std::unexpected("Ghi du lieu trajectory that bai: " + filePath.string());
+        }
+        outFile.close();
+        if (outFile.fail()) {
+            return std::unexpected("Dong file trajectory that bai: " + filePath.string());
+        }
+        return {};
+    } catch (const std::exception& error) {
+        return std::unexpected("Loi khi luu trajectory '" + filePath.string()
+                               + "': " + error.what());
     } catch (...) {
-        return false;
+        return std::unexpected("Loi khong xac dinh khi luu trajectory: " + filePath.string());
     }
 }
 
