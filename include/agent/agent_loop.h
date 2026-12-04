@@ -17,6 +17,7 @@ namespace edu_schedule {
 
 // Chỉ khai báo tên lớp. Agent không cần biết cách Registry lưu các Tool.
 class ToolRegistry;
+class SkillLoader;
 
 struct ToolCallAction {
     std::string tool_name;
@@ -77,6 +78,9 @@ public:
     // Mượn Registry, không sở hữu nó. Registry phải sống lâu hơn lượt run().
     void setToolRegistry(ToolRegistry& registry);
 
+    // Mượn SkillLoader, không sở hữu nó. Chọn và inject skill mới ở đầu mỗi run().
+    void setSkillLoader(const SkillLoader& loader);
+
     // Template Method: giữ thứ tự Observe -> Think -> Act -> báo sự kiện.
     // Lớp con thay đổi từng bước bên dưới, không ghi đè run().
     std::string run(std::string_view user_goal);
@@ -101,6 +105,7 @@ protected:
     std::vector<ChatMessage> history_;
     StepHook step_hook_;
     ToolRegistry* tool_registry_ = nullptr;
+    const SkillLoader* skill_loader_ = nullptr;
 
 private:
     std::string llm_error_message_;
