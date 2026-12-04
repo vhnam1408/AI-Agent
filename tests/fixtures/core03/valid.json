@@ -1,0 +1,66 @@
+{
+  "committed": false,
+  "display_timezone": "UTC+07:00",
+  "error": null,
+  "operation": "preview",
+  "planning_window": {
+    "end_utc_seconds": 1795791600,
+    "start_utc_seconds": 1795741200
+  },
+  "preview_only": true,
+  "proposed_schedule": {
+    "fixed_events": [
+      {
+        "end_utc_seconds": 1795748400,
+        "id": "class",
+        "start_utc_seconds": 1795744800,
+        "title": "Class"
+      }
+    ],
+    "study_sessions": [
+      {
+        "end_utc_seconds": 1795744800,
+        "id": "session-A-1",
+        "is_locked": false,
+        "start_utc_seconds": 1795741200,
+        "status": "Planned",
+        "task_id": "A"
+      },
+      {
+        "end_utc_seconds": 1795752000,
+        "id": "session-B-1",
+        "is_locked": false,
+        "start_utc_seconds": 1795748400,
+        "status": "Planned",
+        "task_id": "B"
+      }
+    ]
+  },
+  "reasons": [
+    "Task A selected among ready tasks; score=5.846154",
+    "Task A: importance=3.000000",
+    "Task A: minutes until deadline=720",
+    "Task A: slack minutes=660",
+    "Task B selected among ready tasks; score=4.637363",
+    "Task B: importance=2.000000",
+    "Task B: minutes until deadline=780",
+    "Task B: slack minutes=720"
+  ],
+  "requires_confirmation": true,
+  "schema_version": 1,
+  "status": "Scheduled",
+  "tasks": [
+    {
+      "official_deadline_utc_seconds": 1795784400,
+      "remaining_minutes": 60,
+      "task_id": "A"
+    },
+    {
+      "official_deadline_utc_seconds": 1795788000,
+      "remaining_minutes": 60,
+      "task_id": "B"
+    }
+  ],
+  "time_format": "unix_seconds_utc",
+  "unscheduled_tasks": []
+}

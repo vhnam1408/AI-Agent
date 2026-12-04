@@ -1,0 +1,51 @@
+{
+  "committed": false,
+  "display_timezone": "UTC+07:00",
+  "error": {
+    "code": "NoValidSchedule",
+    "message": "No valid complete preview was produced; see reasons"
+  },
+  "operation": "preview",
+  "planning_window": {
+    "end_utc_seconds": 1795744800,
+    "start_utc_seconds": 1795741200
+  },
+  "preview_only": true,
+  "proposed_schedule": {
+    "fixed_events": [
+      {
+        "end_utc_seconds": 1795744800,
+        "id": "busy",
+        "start_utc_seconds": 1795741200,
+        "title": "Busy until deadline"
+      }
+    ],
+    "study_sessions": []
+  },
+  "reasons": [
+    "Task SHORT still needs 120 minutes",
+    "Task SHORT selected among ready tasks; score=575.000000",
+    "Task SHORT: importance=3.000000",
+    "Task SHORT: minutes until deadline=60",
+    "Task SHORT: slack minutes=-60"
+  ],
+  "requires_confirmation": true,
+  "schema_version": 1,
+  "status": "Infeasible",
+  "tasks": [
+    {
+      "official_deadline_utc_seconds": 1795744800,
+      "remaining_minutes": 120,
+      "task_id": "SHORT"
+    }
+  ],
+  "time_format": "unix_seconds_utc",
+  "unscheduled_tasks": [
+    {
+      "missing_minutes": 120,
+      "official_deadline_utc_seconds": 1795744800,
+      "reason": "Remaining work was not fully allocated in this preview; see reasons",
+      "task_id": "SHORT"
+    }
+  ]
+}

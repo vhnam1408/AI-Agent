@@ -157,6 +157,26 @@ if(BUILD_TESTING)
     target_link_libraries(scheduler_test PRIVATE scheduler_core)
     add_test(NAME scheduler COMMAND scheduler_test)
 
+    add_executable(constraint_validator_test tests/constraint_validator_test.cpp)
+    target_link_libraries(constraint_validator_test PRIVATE scheduler_core)
+    add_test(NAME constraint_validator COMMAND constraint_validator_test)
+
+    add_executable(recovery_test tests/recovery_test.cpp)
+    target_link_libraries(recovery_test PRIVATE scheduler_core)
+    add_test(NAME recovery COMMAND recovery_test)
+
+    add_executable(core03_demo tests/core03_demo.cpp
+        src/models/Task.cpp src/models/TaskRepository.cpp)
+    target_link_libraries(core03_demo PRIVATE agent_core scheduler_core)
+    add_test(NAME core03_demo COMMAND core03_demo
+        "${CMAKE_CURRENT_BINARY_DIR}/core03_demo_artifacts")
+
+    add_executable(core03_agent_integration_test
+        tests/core03_agent_integration_test.cpp
+        src/models/Task.cpp src/models/TaskRepository.cpp)
+    target_link_libraries(core03_agent_integration_test PRIVATE agent_core scheduler_core)
+    add_test(NAME core03_agent_integration COMMAND core03_agent_integration_test)
+
     # TASK-23: Tool 6 và Tool 7 cùng dùng bản lịch xem trước qua Registry.
     add_executable(schedule_solver_tool_test tests/schedule_solver_tool_test.cpp)
     target_link_libraries(schedule_solver_tool_test PRIVATE agent_core scheduler_core)

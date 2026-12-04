@@ -2,7 +2,6 @@
 #include "tools/dependency_dag.h"
 
 #include <algorithm>
-#include <array>
 #include <deque>
 #include <stdexcept>
 #include <unordered_map>
@@ -102,6 +101,7 @@ SchedulingResult Scheduler::createProposal(
         validator_->validateDependencies(request.tasks);
     if (!dependencyValidation.isValid()) {
         std::vector<std::string> reasons;
+
         appendViolationReasons(reasons, dependencyValidation);
         return makeFailure(
             SchedulingStatus::Infeasible,
@@ -112,6 +112,7 @@ SchedulingResult Scheduler::createProposal(
 
     Schedule proposal = request.currentSchedule;
     std::vector<std::string> reasons;
+    std::vector<std::string> explanations;
     std::unordered_map<TaskId, int> minutesNeeded;
     std::unordered_set<TaskId> satisfied;
     std::vector<const Task*> pending;
@@ -187,7 +188,8 @@ SchedulingResult Scheduler::createProposal(
             for (const Task* task : pending) {
                 reasons.push_back(
                     "Task " + task->id
-                    + " is waiting for an unfinished dependency"
+                    + " still needs " + std::to_string(minutesNeeded.at(task->id))
+                    + " minutes; waiting for an unfinished dependency"
                 );
             }
             break;
@@ -195,6 +197,15 @@ SchedulingResult Scheduler::createProposal(
 
         ready = rankReadyTasks(ready, request.now);
         const Task* task = ready.front();
+        const PriorityScore priority =
+            priorityStrategy_->evaluate(*task, request.now);
+        explanations.push_back(
+            "Task " + task->id + " selected among ready tasks; score="
+            + std::to_string(priority.score)
+        );
+        for (const std::string& reason : priority.reasons) {
+            explanations.push_back("Task " + task->id + ": " + reason);
+        }
         int remaining = minutesNeeded.at(task->id);
 
         TimePoint earliestStart = request.now;
@@ -310,7 +321,11 @@ SchedulingResult Scheduler::createProposal(
             ? SchedulingStatus::PartiallyScheduled
             : SchedulingStatus::Infeasible;
     }
-
+    reasons.insert(
+        reasons.end(),
+        explanations.begin(),
+        explanations.end()
+    );
     return {status, std::move(proposal), std::move(reasons)};
 }
 
@@ -349,34 +364,113 @@ SchedulingResult Scheduler::createRecoveryProposal(
         );
     }
 
-    for (const TaskId& dependencyId : taskIt->dependencies) {
-        const auto dependencyIt = std::find_if(
-            request.tasks.begin(),
-            request.tasks.end(),
-            [&](const Task& task) {
-                return task.id == dependencyId;
+    if (request.planningEnd <= request.now) {
+        return makeFailure(SchedulingStatus::Infeasible, request.currentSchedule,
+                           {"planningEnd must be later than now"});
+    }
+
+    const auto dependencies = validator_->validateDependencies(request.tasks);
+    if (!dependencies.isValid()) {
+        std::vector<std::string> reasons;
+        appendViolationReasons(reasons, dependencies);
+        return makeFailure(SchedulingStatus::Infeasible, request.currentSchedule,
+                           std::move(reasons));
+    }
+
+    const Task& task = *taskIt;
+    if (task.status == TaskStatus::Done
+        || task.status == TaskStatus::Cancelled
+        || task.status == TaskStatus::Blocked
+        || task.estimatedMinutes <= 0
+        || task.remainingMinutes < 0
+        || task.remainingMinutes > task.estimatedMinutes) {
+        return makeFailure(SchedulingStatus::Infeasible, request.currentSchedule,
+                           {"Recovery task " + task.id
+                            + " has an ineligible status or invalid duration"});
+    }
+
+    // Keep every task available to the validator, but allocate new sessions
+    // only for the task belonging to the requested Missed session.
+    Schedule proposal = request.currentSchedule;
+    int plannedMinutes = 0;
+    for (const auto& session : proposal.studySessions) {
+        if (session.taskId == task.id
+            && session.status == SessionStatus::Planned
+            && session.time.end > request.now) {
+            plannedMinutes += slotMinutes(session.time);
+        }
+    }
+    const int needed = std::max(0, task.remainingMinutes - plannedMinutes);
+    int remaining = needed;
+
+    TimePoint earliestStart = request.now;
+    for (const TaskId& dependencyId : task.dependencies) {
+        for (const auto& session : proposal.studySessions) {
+            if (session.taskId == dependencyId && occupiesTime(session.status)) {
+                earliestStart = std::max(earliestStart, session.time.end);
             }
-        );
-        if (dependencyIt == request.tasks.end()
-            || dependencyIt->status != TaskStatus::Done) {
-            return makeFailure(
-                SchedulingStatus::Infeasible,
-                request.currentSchedule,
-                {"Recovery task has an unfinished dependency"}
-            );
+        }
+    }
+    const TimePoint latestEnd = task.deadline.has_value()
+        ? std::min(request.planningEnd, *task.deadline)
+        : request.planningEnd;
+    std::vector<std::string> reasons{
+        "Recovery preview for Missed session " + request.missedSessionId
+            + "; confirmation is required before commit"
+    };
+
+    const auto slots = findAvailableSlots(proposal, earliestStart, latestEnd);
+    for (const auto& slot : slots) {
+        TimePoint cursor = slot.start;
+        while (remaining > 0 && cursor < slot.end) {
+            const int capacity = slotMinutes({cursor, slot.end});
+            if (capacity <= 0) {
+                break;
+            }
+            const int chunk = std::min({remaining, capacity,
+                static_cast<int>(config_.preferredSessionLength.count())});
+            StudySession candidate{
+                makeSessionId(task.id, proposal), task.id,
+                {cursor, cursor + std::chrono::minutes{chunk}},
+                false, SessionStatus::Planned
+            };
+            const auto validation = validator_->validateStudySession(
+                candidate, proposal, task, request.now);
+            if (!validation.isValid()) {
+                appendViolationReasons(reasons, validation);
+                break;
+            }
+            proposal.studySessions.push_back(candidate);
+            cursor = candidate.time.end;
+            remaining -= chunk;
+        }
+        if (remaining == 0) {
+            break;
         }
     }
 
-    Task recoveryTask = *taskIt;
-    recoveryTask.dependencies.clear();
-    const std::array<Task, 1> recoveryTasks{recoveryTask};
-
-    return createProposal({
-        recoveryTasks,
-        request.currentSchedule,
-        request.now,
-        request.planningEnd
-    });
+    // Validate the complete preview against the real task data, including
+    // unrelated sessions, dependencies, fixed events and locked sessions.
+    const auto validation = validator_->validateSchedule(
+        proposal, request.currentSchedule, request.tasks, request.now);
+    if (!validation.isValid()) {
+        appendViolationReasons(reasons, validation);
+        return makeFailure(SchedulingStatus::Infeasible, request.currentSchedule,
+                           std::move(reasons));
+    }
+    reasons.push_back("Task " + task.id + ": recovered "
+        + std::to_string(needed - remaining) + " minutes; retained Planned "
+        + std::to_string(plannedMinutes) + " minutes");
+    if (remaining > 0) {
+        reasons.push_back("Task " + task.id + " still needs "
+            + std::to_string(remaining) + " minutes before its official deadline"
+            + " or planning horizon");
+    }
+    const SchedulingStatus status = remaining == 0
+        ? SchedulingStatus::Scheduled
+        : (remaining < needed ? SchedulingStatus::PartiallyScheduled
+                              : SchedulingStatus::Infeasible);
+    return {status, std::move(proposal), std::move(reasons)};
 }
 
 const SchedulerConfig& Scheduler::config() const noexcept {

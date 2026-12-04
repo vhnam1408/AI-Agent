@@ -1,0 +1,63 @@
+{
+  "command": {
+    "missed_session_id": "missed",
+    "operation": "recovery_preview"
+  },
+  "current_schedule": {
+    "fixed_events": [
+      {
+        "end_utc_seconds": 1795743000,
+        "id": "class",
+        "start_utc_seconds": 1795741200,
+        "title": "Class"
+      }
+    ],
+    "study_sessions": [
+      {
+        "end_utc_seconds": 1795741200,
+        "id": "missed",
+        "is_locked": false,
+        "start_utc_seconds": 1795737600,
+        "status": "Missed",
+        "task_id": "T1"
+      },
+      {
+        "end_utc_seconds": 1795748400,
+        "id": "locked",
+        "is_locked": true,
+        "start_utc_seconds": 1795744800,
+        "status": "Planned",
+        "task_id": "T2"
+      }
+    ]
+  },
+  "display_timezone": "UTC+07:00",
+  "kind": "demo_input_snapshot",
+  "now_utc_seconds": 1795741200,
+  "planning_end_utc_seconds": 1795755600,
+  "tasks": [
+    {
+      "course_id": "OOP",
+      "dependencies": [],
+      "estimated_minutes": 60,
+      "official_deadline_utc_seconds": 1795755600,
+      "priority": "Mid",
+      "remaining_minutes": 60,
+      "status": "Todo",
+      "task_id": "T1",
+      "title": "Missed OOP work"
+    },
+    {
+      "course_id": "AI",
+      "dependencies": [],
+      "estimated_minutes": 60,
+      "official_deadline_utc_seconds": 1795762800,
+      "priority": "High",
+      "remaining_minutes": 60,
+      "status": "Todo",
+      "task_id": "T2",
+      "title": "Other study"
+    }
+  ],
+  "time_format": "unix_seconds_utc"
+}

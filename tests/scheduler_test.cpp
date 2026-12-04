@@ -221,9 +221,107 @@ int main() {
                       }),
           "cycle must be reported in failure reasons");
 
+    const auto hasReason = [](const SchedulingResult& scheduling,
+                              const std::string& text) {
+        return std::any_of(scheduling.reasons.begin(), scheduling.reasons.end(),
+            [&](const std::string& reason) {
+                return reason.find(text) != std::string::npos;
+            });
+    };
+    check(hasReason(result, "selected among ready tasks; score="),
+          "successful schedules must explain task selection");
+    check(hasReason(result, "slack minutes="),
+          "priority explanation must include slack");
+
+    std::vector<Task> shortHorizonTasks{
+        {"SHORT", "Needs two hours", "OOP", now + 1h, 120, 120,
+         Priority::High, TaskStatus::Todo, {}}
+    };
+    const Schedule emptySchedule;
+    const auto partial = scheduler.createProposal({
+        shortHorizonTasks, emptySchedule, now, now + 1h
+    });
+    check(partial.status == SchedulingStatus::PartiallyScheduled,
+          "one free hour cannot cover two hours of work");
+    int partialMinutes = 0;
+    for (const auto& session : partial.proposedSchedule.studySessions) {
+        partialMinutes += minutes(session.time);
+        check(session.time.end <= *shortHorizonTasks[0].deadline,
+              "partial schedule must respect official deadline");
+    }
+    check(partialMinutes == 60, "partial schedule should retain 60 valid minutes");
+    check(hasReason(partial, "Task SHORT still needs 60 minutes"),
+          "partial result must identify task and missing minutes");
+    check(shortHorizonTasks[0].deadline == now + 1h
+              && shortHorizonTasks[0].remainingMinutes == 120
+              && emptySchedule.studySessions.empty(),
+          "proposal must not mutate task or input schedule");
+
+    Schedule fullCalendar;
+    fullCalendar.fixedEvents.push_back({"BUSY", "Class", {now, now + 1h}});
+    const auto impossible = scheduler.createProposal({
+        shortHorizonTasks, fullCalendar, now, now + 1h
+    });
+    check(impossible.status == SchedulingStatus::Infeasible,
+          "fully occupied horizon must be infeasible");
+    check(impossible.proposedSchedule.studySessions.empty()
+              && impossible.proposedSchedule.fixedEvents.size() == 1,
+          "infeasible proposal must preserve fixed event");
+    check(hasReason(impossible, "Task SHORT still needs 120 minutes"),
+          "infeasible result must identify missing work");
+
+    std::vector<Task> existingTasks{
+        {"KEEP", "Keep planned work", "OOP", now + 2h, 120, 120,
+         Priority::Mid, TaskStatus::Todo, {}}
+    };
+    Schedule existingSchedule;
+    existingSchedule.studySessions.push_back({
+        "existing", "KEEP", {now, now + 30min}, true, SessionStatus::Planned
+    });
+    const auto kept = scheduler.createProposal({
+        existingTasks, existingSchedule, now, now + 2h
+    });
+    check(kept.status == SchedulingStatus::Scheduled,
+          "retained 30 minutes plus 90 new minutes should complete task");
+    int totalMinutes = 0;
+    int newMinutes = 0;
+    for (const auto& session : kept.proposedSchedule.studySessions) {
+        totalMinutes += minutes(session.time);
+        if (session.id != "existing") {
+            newMinutes += minutes(session.time);
+        }
+    }
+    check(totalMinutes == 120 && newMinutes == 90,
+          "retained Planned minutes must not be scheduled twice");
+    check(existingSchedule.studySessions.size() == 1,
+          "creating proposal must not commit new sessions");
+
+    // Priority ranks only ready tasks: C first, then prerequisite A, then B.
+    std::vector<Task> priorityTasks{
+        {"B", "High dependent", "OOP", std::nullopt, 30, 30,
+         Priority::High, TaskStatus::Todo, {"A"}},
+        {"A", "Low prerequisite", "OOP", std::nullopt, 30, 30,
+         Priority::Low, TaskStatus::Todo, {}},
+        {"C", "Independent medium", "OOP", std::nullopt, 30, 30,
+         Priority::Mid, TaskStatus::Todo, {}}
+    };
+    const auto ranked = scheduler.createProposal({
+        priorityTasks, emptySchedule, now, now + 3h
+    });
+    check(ranked.status == SchedulingStatus::Scheduled,
+          "priority fixture should be fully scheduled");
+    std::unordered_map<TaskId, TimePoint> starts;
+    for (const auto& session : ranked.proposedSchedule.studySessions) {
+        starts.emplace(session.taskId, session.time.start);
+    }
+    check(starts.size() == 3 && starts.at("C") < starts.at("A")
+              && starts.at("A") < starts.at("B"),
+          "high priority cannot override dependency readiness");
+
     std::cout
         << "PASS: five tasks scheduled without overlap\n"
-        << "Created sessions: " << sessions.size() << '\n';
+        << "Created sessions: " << sessions.size() << '\n'
+        << "PASS: explanations, partial/infeasible results, retained work and priority\n";
 
     return EXIT_SUCCESS;
 }

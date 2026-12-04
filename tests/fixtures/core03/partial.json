@@ -1,0 +1,50 @@
+{
+  "committed": false,
+  "display_timezone": "UTC+07:00",
+  "error": null,
+  "operation": "preview",
+  "planning_window": {
+    "end_utc_seconds": 1795744800,
+    "start_utc_seconds": 1795741200
+  },
+  "preview_only": true,
+  "proposed_schedule": {
+    "fixed_events": [],
+    "study_sessions": [
+      {
+        "end_utc_seconds": 1795744800,
+        "id": "session-SHORT-1",
+        "is_locked": false,
+        "start_utc_seconds": 1795741200,
+        "status": "Planned",
+        "task_id": "SHORT"
+      }
+    ]
+  },
+  "reasons": [
+    "Task SHORT still needs 60 minutes",
+    "Task SHORT selected among ready tasks; score=575.000000",
+    "Task SHORT: importance=3.000000",
+    "Task SHORT: minutes until deadline=60",
+    "Task SHORT: slack minutes=-60"
+  ],
+  "requires_confirmation": true,
+  "schema_version": 1,
+  "status": "PartiallyScheduled",
+  "tasks": [
+    {
+      "official_deadline_utc_seconds": 1795744800,
+      "remaining_minutes": 120,
+      "task_id": "SHORT"
+    }
+  ],
+  "time_format": "unix_seconds_utc",
+  "unscheduled_tasks": [
+    {
+      "missing_minutes": 60,
+      "official_deadline_utc_seconds": 1795744800,
+      "reason": "Remaining work was not fully allocated in this preview; see reasons",
+      "task_id": "SHORT"
+    }
+  ]
+}
