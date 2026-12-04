@@ -1,11 +1,13 @@
 
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace edu_schedule {
 
@@ -36,6 +38,14 @@ public:
 
     [[nodiscard]]
     std::unordered_map<std::string, Skill> loadAll() const;
+
+    // Chọn các skill phù hợp nhất với nội dung yêu cầu dựa trên từ khóa.
+    // Trả về vector rỗng nếu không có skill nào khớp.
+    [[nodiscard]]
+    std::vector<Skill> selectSkills(
+        std::string_view query,
+        std::size_t maxResults = 2
+    ) const;
 
 private:
     std::filesystem::path skillDirectory_;

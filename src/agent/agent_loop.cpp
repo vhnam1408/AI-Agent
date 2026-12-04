@@ -1,4 +1,5 @@
 #include "agent/agent_loop.h"
+#include "agent/SkillLoader.h"
 #include "agent/ToolRegistry.h"
 #include "client/tool_parser.h"
 
@@ -30,6 +31,7 @@ AgentLoop::AgentLoop(std::shared_ptr<LLMClient> llm_client, int max_steps,
 
 void AgentLoop::setStepHook(StepHook hook) { step_hook_ = std::move(hook); }
 void AgentLoop::setToolRegistry(ToolRegistry& registry) { tool_registry_ = &registry; }
+void AgentLoop::setSkillLoader(const SkillLoader& loader) { skill_loader_ = &loader; }
 
 std::string AgentLoop::finish(AgentStatus status, std::string answer) {
     last_result_.status = status;
@@ -130,6 +132,15 @@ void AgentLoop::onStart(std::string_view user_goal) {
         for (const auto& name : tool_registry_->listTools()) {
             if (tool_registry_->isToolAllowed(name)) {
                 instruction += name + ": " + std::string(tool_registry_->findTool(name)->description()) + "\n";
+            }
+        }
+    }
+    if (skill_loader_) {
+        const auto selectedSkills = skill_loader_->selectSkills(user_goal);
+        if (!selectedSkills.empty()) {
+            instruction += "\nRelevant skills:\n";
+            for (const auto& skill : selectedSkills) {
+                instruction += "[Skill: " + skill.name + "]\n" + skill.content + "\n";
             }
         }
     }
