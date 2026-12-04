@@ -136,6 +136,13 @@ if(BUILD_TESTING)
     target_link_libraries(agent_contract_test PRIVATE agent_core)
     add_test(NAME agent_contract COMMAND agent_contract_test)
 
+    add_executable(calculator_tool_test
+        tests/calculator_tool_test.cpp
+        src/tools/calculator_tool.cpp
+    )
+    target_link_libraries(calculator_tool_test PRIVATE agent_core)
+    add_test(NAME calculator_tool COMMAND calculator_tool_test)
+
     # Agent nền tảng: LLM/Tool giả; ghép Registry và InMemoryTaskRepository hiện có.
     add_executable(agent_foundation_test
         tests/agent_foundation_test.cpp

@@ -67,10 +67,8 @@ int main() {
         "6 * 7"
     ).success;
 
-    passed &= registry.setToolAccess(
-        "calculator",
-        ToolAccess::Allowed
-    );
+    registry.allowTool("calculator");
+    passed &= registry.isToolAllowed("calculator");
 
     const ToolResult registryResult =
         registry.execute("calculator", "6 * 7");
