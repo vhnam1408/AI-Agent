@@ -90,6 +90,11 @@ target_include_directories(scheduler_core PUBLIC
 add_executable(ai_agent
     src/main.cpp
     src/agent/agent_cli.cpp
+    src/agent/schedule_cli.cpp
+    src/agent/deadline_extractor.cpp
+    src/agent/deadline_confirmation.cpp
+    src/models/Task.cpp
+    src/models/TaskRepository.cpp
     src/tools/calculator_tool.cpp
     src/client/ollama_client.cpp
 )
@@ -383,7 +388,16 @@ if(BUILD_TESTING)
     add_test(NAME ollama_client COMMAND ollama_client_smoke_test)
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
+    add_subdirectory(tests/r06)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME r05_cli COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/r05/cli_test.py"
+            $<TARGET_FILE:ai_agent> "${CMAKE_BINARY_DIR}/r05-results.json")
+        set_tests_properties(r05_cli PROPERTIES TIMEOUT 180)
+        add_test(NAME r06_cli_skill_paths COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/r06/cli_skill_test.py"
+            $<TARGET_FILE:ai_agent> "${CMAKE_BINARY_DIR}/cli-skill-results.json")
+        set_tests_properties(r06_cli_skill_paths PROPERTIES TIMEOUT 90)
         add_test(NAME task025_http COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/task025/agent_http_test.py"
             $<TARGET_FILE:ai_agent> "${CMAKE_BINARY_DIR}/task025_http_results.json")

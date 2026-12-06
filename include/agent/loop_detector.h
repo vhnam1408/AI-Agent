@@ -5,11 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <algorithm>
+#include <limits>
+#include <stdexcept>
 
 namespace edu_schedule {
 
 // TASK-05 chốt giao diện: Config, LoopCheckResult, recordAndCheck(), reset().
-// Thuật toán inline có sẵn được giữ lại; hoàn thiện và kiểm thử thuộc TASK-33.
+// Config được kiểm tra tại constructor để các ngưỡng đều đạt được trong history.
 
 // Kiểu lặp vô tận
 enum class LoopType : uint8_t {
@@ -45,13 +48,21 @@ struct LoopCheckResult {
 class LoopDetector {
 public:
     struct Config {
-        size_t warning_threshold  = 2;  // Lặp 2 lần thì cảnh báo
-        size_t critical_threshold = 4;  // Lặp 4 lần thì dừng khẩn cấp
+        size_t warning_threshold  = 2;  // Repeat: số action; PingPong: số cặp AB.
+        size_t critical_threshold = 4;  // Repeat: số action; PingPong: floor(N/2)+1 cặp,
+                                       // tối thiểu warning_threshold và 2 cặp.
         size_t history_capacity   = 30; // Bộ nhớ lưu tối đa 30 hành động gần nhất
     };
 
     LoopDetector() = default;
-    explicit LoopDetector(Config config) : config_(config) {}
+    explicit LoopDetector(Config config) : config_(config) {
+        if (config.warning_threshold == 0 || config.critical_threshold == 0 ||
+            config.warning_threshold > config.critical_threshold ||
+            config.critical_threshold > static_cast<size_t>(std::numeric_limits<int>::max()) ||
+            config.history_capacity < std::max(config.critical_threshold, 2 * criticalPairs())) {
+            throw std::invalid_argument("LoopDetector: invalid thresholds or insufficient history_capacity");
+        }
+    }
 
     // Ghi nhận một hành động vừa xảy ra vào lịch sử
     void recordAction(const std::string& action_signature) {
@@ -63,7 +74,7 @@ public:
 
     // Quét toàn bộ lịch sử để tìm xem có bị lặp A->A->A hoặc A->B->A->B không
     LoopCheckResult checkLoop() const {
-        if (history_.size() < 2) return {};
+        if (history_.empty()) return {};
 
         // 1. Kiểm tra lặp cùng một hành động liên tiếp (Generic Repeat)
         size_t repeat_count = 1;
@@ -77,10 +88,6 @@ public:
             return { LoopSeverity::Critical, LoopType::GenericRepeat, (int)repeat_count,
                      "Dung khan cap: Hanh dong lap lien tiep qua nguong cho phep!" };
         }
-        if (repeat_count >= config_.warning_threshold) {
-            return { LoopSeverity::Warning, LoopType::GenericRepeat, (int)repeat_count,
-                     "Canh bao: Hanh dong dang bi lap lai!" };
-        }
 
         // 2. Kiểm tra lặp bóng bàn luẩn quẩn giữa 2 hành động (Ping-Pong)
         if (history_.size() >= 4) {
@@ -93,17 +100,21 @@ public:
                     else break;
                 }
 
-                if (pairs >= config_.critical_threshold / 2 + 1) {
+                if (pairs >= criticalPairs()) {
                     return { LoopSeverity::Critical, LoopType::PingPong, (int)pairs,
                              "Dung khan cap: Lap qua lai giua 2 hanh dong qua nhieu!" };
                 }
-                if (pairs >= 2) {
+                if (pairs >= std::max(size_t{2}, config_.warning_threshold)) {
                     return { LoopSeverity::Warning, LoopType::PingPong, (int)pairs,
                              "Canh bao: Dang bi lap qua lai giua 2 hanh dong!" };
                 }
             }
         }
 
+        if (repeat_count >= config_.warning_threshold) {
+            return { LoopSeverity::Warning, LoopType::GenericRepeat, (int)repeat_count,
+                     "Canh bao: Hanh dong dang bi lap lai!" };
+        }
         return {};
     }
 
@@ -117,6 +128,9 @@ public:
     void reset() noexcept { history_.clear(); }
 
 private:
+    size_t criticalPairs() const noexcept {
+        return std::max({size_t{2}, config_.warning_threshold, config_.critical_threshold / 2 + 1});
+    }
     Config config_;
     std::deque<std::string> history_;
 };
