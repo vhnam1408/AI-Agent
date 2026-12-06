@@ -45,6 +45,7 @@ struct LLMConfig {
     long        connect_timeout_ms  = 10000;  ///< Timeout kết nối riêng (ms)
     bool        verify_ssl          = true;   ///< Xác minh chứng chỉ HTTPS, kể cả URL ngrok
     bool        follow_redirect     = true;   ///< Theo HTTP redirect (Ngrok hay redirect)
+    std::optional<bool> think;               ///< nullopt giữ mặc định model; R05 có thể yêu cầu JSON trực tiếp.
 };
 
 // Một tin nhắn gửi AI. Danh sách ảnh rỗng nghĩa là chỉ gửi văn bản.

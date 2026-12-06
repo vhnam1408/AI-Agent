@@ -46,8 +46,11 @@ struct AgentRunResult {
     [[nodiscard]] bool success() const noexcept { return status == AgentStatus::Completed; }
 };
 
-// Gửi sau mỗi bước, kể cả bước gặp lỗi hoặc bị dừng do lặp.
-// observation là đầu vào của bước; tool_result là kết quả sau khi gọi Tool.
+// Một event cho mỗi bước đã bắt đầu, theo step_index tăng từ 1 trong mỗi run().
+// Phát sau Observe -> Think -> kiểm tra lặp -> Act (nếu có), trước bước tiếp theo.
+// Bước lỗi LLM/parser, final answer và dừng do lặp cũng phát đúng một event.
+// observation là đầu vào của bước; tool_result là kết quả act(), kể cả bị deny.
+// Bước cuối dùng terminal_status, không phát thêm event riêng khi kết thúc run().
 struct StepEvent {
     int step_index = 0;
     std::string thought;
@@ -56,14 +59,18 @@ struct StepEvent {
     long long duration_ms = 0;
     bool is_loop_warning = false;
     std::string loop_message;
-    std::optional<ToolResult> tool_result; // Rỗng nếu chưa gọi Tool.
+    std::optional<ToolResult> tool_result; // Có khi thử act(), kể cả Registry deny; rỗng nếu dừng trước act().
     std::string error_message;            // Lỗi khiến Agent phải dừng.
     std::optional<AgentStatus> terminal_status;
     std::optional<LLMResponse> model_response; // Giữ content và metadata để đối chiếu.
 };
 
 // Harness nhận sự kiện qua hàm này; Agent không include file Harness.
+// Đồng bộ trên thread gọi run(); duration_ms không tính thời gian hook.
 // Tham chiếu chỉ dùng trong callback. Muốn giữ sự kiện thì bên nhận phải copy.
+// Hook ném exception: truyền nguyên ra run(), không retry và không bắt đầu bước sau.
+// Lượt run() đó chưa finish: lastResult().status vẫn Running, không coi là kết quả hoàn tất.
+// Hook nên tự xử lý lỗi logging. Không gọi run()/đổi hook từ callback hoặc thread khác.
 using StepHook = std::function<void(const StepEvent&)>;
 
 class AgentLoop {
@@ -73,7 +80,7 @@ public:
               LoopDetector loop_detector = LoopDetector{});
     virtual ~AgentLoop() = default;
 
-    void setStepHook(StepHook hook);
+    void setStepHook(StepHook hook); // Thay hook cũ; truyền {} để gỡ trước khi dữ liệu capture hết sống.
 
     // Mượn Registry, không sở hữu nó. Registry phải sống lâu hơn lượt run().
     void setToolRegistry(ToolRegistry& registry);
@@ -81,8 +88,13 @@ public:
     // Mượn SkillLoader, không sở hữu nó. Chọn và inject skill mới ở đầu mỗi run().
     void setSkillLoader(const SkillLoader& loader);
 
+    // CLI dùng JSON chặt; mặc định giữ plain-text final cho caller TASK-025 cũ.
+    void setStrictJsonProtocol(bool enabled) noexcept { strict_json_protocol_ = enabled; }
+
     // Template Method: giữ thứ tự Observe -> Think -> Act -> báo sự kiện.
     // Lớp con thay đổi từng bước bên dưới, không ghi đè run().
+    // max_steps đếm lượt Observe/Think, tối đa một quyết định và một act mỗi lượt.
+    // Tool ở lượt cuối vẫn chạy; không bắt đầu lượt max_steps + 1.
     std::string run(std::string_view user_goal);
 
     [[nodiscard]] const AgentRunResult& lastResult() const noexcept { return last_result_; }
@@ -108,6 +120,7 @@ protected:
     const SkillLoader* skill_loader_ = nullptr;
 
 private:
+    bool strict_json_protocol_ = false;
     std::string llm_error_message_;
     AgentStatus failure_status_ = AgentStatus::LLMError;
     AgentRunResult last_result_;

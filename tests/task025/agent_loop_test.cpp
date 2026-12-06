@@ -134,6 +134,12 @@ int main(int argc, char* argv[]) {
         // Registry chuẩn hóa exception, Agent giữ nguyên kết quả đã chuẩn hóa.
         check(f.events[0].tool_result && !f.events[0].tool_result->success &&
               f.events[0].tool_result->message == "Tool exception: tool exception", "Exception lost");
+        check(f.client->requests.size() == 2 && f.tool->calls == 1 &&
+              f.agent.lastResult().tool_calls == 1, "Exception retried side effect or extra LLM call");
+        check(f.client->requests[1].back().content == "Observation: Loi Tool: Tool exception: tool exception",
+              "Exception observation not forwarded");
+        check(f.agent.lastResult().status == AgentStatus::Completed && f.events.size() == 2 &&
+              f.events.back().terminal_status == AgentStatus::Completed, "Exception recovery did not complete");
     });
     test("denied_tool_never_executes", [] {
         Fixture f({call, final});

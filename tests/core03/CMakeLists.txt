@@ -40,6 +40,7 @@ add_test(NAME core03_demo COMMAND core03_demo
 # Real AgentLoop and JSON parser; only the LLM response is scripted.
 add_library(core03_agent STATIC
     "${REPO_ROOT}/src/agent/agent_loop.cpp"
+    "${REPO_ROOT}/src/agent/SkillLoader.cpp"
     "${REPO_ROOT}/src/client/tool_parser.cpp")
 target_link_libraries(core03_agent PUBLIC core03_core)
 add_executable(core03_agent_integration_test

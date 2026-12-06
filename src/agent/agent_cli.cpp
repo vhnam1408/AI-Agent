@@ -1,6 +1,7 @@
 #include "agent/agent_cli.h"
 #include "agent/agent_loop.h"
 #include "agent/ToolRegistry.h"
+#include "agent/SkillLoader.h"
 #include "client/ollama_client.h"
 #include "tools/calculator_tool.h"
 #include <cmath>
@@ -39,7 +40,26 @@ long positive(const std::string& value) {
     return result;
 }
 
-Json event_json(const StepEvent& event) {
+// Tìm skills/ cạnh source root hoặc cạnh executable, không dựa vào cwd của demo.
+std::filesystem::path find_skills_directory(const char* executable) {
+    std::error_code error;
+    auto directory = std::filesystem::absolute(executable, error).parent_path();
+    if (error) directory = std::filesystem::current_path();
+    const auto fallback = directory / "skills";
+    while (!directory.empty()) {
+        if (std::filesystem::is_directory(directory / "skills", error)) {
+            return directory / "skills";
+        }
+        const auto parent = directory.parent_path();
+        if (parent == directory) break;
+        directory = parent;
+    }
+    return fallback; // R08 trả tập rỗng khi thư mục không tồn tại.
+}
+
+} // namespace
+
+Json step_event_to_json(const StepEvent& event) {
     Json data = {{"step_index", event.step_index}, {"thought", event.thought},
         {"observation", event.observation}, {"duration_ms", event.duration_ms},
         {"is_loop_warning", event.is_loop_warning}, {"loop_message", event.loop_message},
@@ -61,21 +81,20 @@ Json event_json(const StepEvent& event) {
     }
     return data;
 }
-} // namespace
-
 int run_agent_application(int argc, char* argv[]) {
     try {
         LLMConfig config;
         config.model_name.clear();
         config.temperature = 0.0f;
         std::string goal, output = "output/agent_result.json";
+        std::filesystem::path skills_directory;
         int max_steps = 8;
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--help") {
                 std::cout << "ai_agent --agent --model MODEL --goal TEXT [--url URL] "
                              "[--max-steps 8] [--output output/agent_result.json]\n"
-                             "Options: --temperature --max-tokens --timeout-ms --connect-timeout-ms\n";
+                             "Options: --temperature --max-tokens --timeout-ms --connect-timeout-ms --skills-dir\n";
                 return 0;
             }
             if (i + 1 == argc) throw std::invalid_argument("Thieu gia tri cho " + option);
@@ -84,6 +103,7 @@ int run_agent_application(int argc, char* argv[]) {
             else if (option == "--url") config.base_url = value;
             else if (option == "--goal") goal = value;
             else if (option == "--output") output = value;
+            else if (option == "--skills-dir") skills_directory = value;
             else if (option == "--max-steps") max_steps = static_cast<int>(positive(value));
             else if (option == "--max-tokens") config.max_tokens = static_cast<int>(positive(value));
             else if (option == "--timeout-ms") config.timeout_ms = positive(value);
@@ -106,10 +126,14 @@ int run_agent_application(int argc, char* argv[]) {
         ToolRegistry registry;
         registry.registerTool(std::make_unique<JsonCalculator>());
         registry.allowTool("calculator");
+        const SkillLoader skills(skills_directory.empty()
+            ? find_skills_directory(argv[0]) : skills_directory);
         AgentLoop agent(client, max_steps);
+        agent.setStrictJsonProtocol(true);
         agent.setToolRegistry(registry);
+        agent.setSkillLoader(skills); // skills sống đến sau khi agent bị hủy.
         Json events = Json::array();
-        agent.setStepHook([&](const StepEvent& event) { events.push_back(event_json(event)); });
+        agent.setStepHook([&](const StepEvent& event) { events.push_back(step_event_to_json(event)); });
         agent.run(goal);
         const auto& result = agent.lastResult();
         Json history = Json::array();

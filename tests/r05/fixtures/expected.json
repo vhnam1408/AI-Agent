@@ -1,0 +1,12 @@
+{
+  "note": "Test oracle only; never sent to the LLM",
+  "kind": "submission",
+  "course": "OOP",
+  "title": "Report",
+  "year": 2026,
+  "month": 12,
+  "day": 10,
+  "hour": 17,
+  "minute": 0,
+  "utc_offset_minutes": 420
+}

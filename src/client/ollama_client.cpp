@@ -166,6 +166,7 @@ nlohmann::json OllamaClient::build_payload(
     nlohmann::json j;
     j["model"]  = m_config.model_name;
     j["stream"] = false; // Chế độ non-streaming → nhận một JSON object duy nhất
+    if (m_config.think.has_value()) j["think"] = *m_config.think;
 
     // Tùy chọn inference (options block)
     nlohmann::json options;

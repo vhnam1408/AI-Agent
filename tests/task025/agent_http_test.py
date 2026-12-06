@@ -7,6 +7,9 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+if not __debug__:
+    raise SystemExit('TASK-025 tests require assertions: do not use -O/PYTHONOPTIMIZE')
+
 
 def main():
     app, report_path = sys.argv[1:3]

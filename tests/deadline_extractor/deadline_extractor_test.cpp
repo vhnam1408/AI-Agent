@@ -4,6 +4,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <tuple>
 
 using namespace edu_schedule;
 using Json = nlohmann::json;
@@ -419,21 +420,17 @@ int main(int argc, char** argv) {
                     "Missing key accepted");
         });
     }
-    test("wrong_field_type", [&] {
-        auto response_json = complete;
-        response_json["items"][0]["course"] = true;
-        require(!parse_result(response_json, source), "Boolean course accepted");
-    });
-    test("unknown_kind", [&] {
-        auto response_json = complete;
-        response_json["items"][0]["kind"] = "deadline";
-        require(!parse_result(response_json, source), "Unknown kind accepted");
-    });
-    test("empty_evidence", [&] {
-        auto response_json = complete;
-        response_json["items"][0]["evidence"] = "";
-        require(!parse_result(response_json, source), "Empty quote accepted");
-    });
+    for (const auto& [name, key, value, message] :
+         std::vector<std::tuple<const char*, const char*, Json, const char*>>{
+             {"wrong_field_type", "course", true, "Boolean course accepted"},
+             {"unknown_kind", "kind", "deadline", "Unknown kind accepted"},
+             {"empty_evidence", "evidence", "", "Empty quote accepted"}}) {
+        test(name, [&] {
+            auto response_json = complete;
+            response_json["items"][0][key] = value;
+            require(!parse_result(response_json, source), message);
+        });
+    }
     test("too_many_items", [&] {
         auto response_json = complete;
         for (int i = 0; i < 128; ++i) {
@@ -446,28 +443,20 @@ int main(int argc, char** argv) {
             DeadlineExtractor::parse_response(std::string(2 * 1024 * 1024 + 1, 'x'), source);
         require(!result, "Response over limit accepted");
     });
-    test("empty_source_before_llm", [&] {
-        MockLLMClient mock_client;
-        DeadlineExtractor extractor(mock_client);
-        auto result = extractor.extract(make_request(""));
-        require(!result && mock_client.calls == 0, "Empty source reached model");
-    });
-    test("invalid_base64_before_llm", [&] {
-        MockLLMClient mock_client;
-        DeadlineExtractor extractor(mock_client);
-        auto source_request = source;
-        source_request.source.base64_images = {"bad!"};
-        auto result = extractor.extract(source_request);
-        require(!result && mock_client.calls == 0, "Bad image reached model");
-    });
-    test("invalid_year_before_llm", [&] {
-        MockLLMClient mock_client;
-        DeadlineExtractor extractor(mock_client);
-        auto source_request = source;
-        source_request.reference_year = 1999;
-        auto result = extractor.extract(source_request);
-        require(!result && mock_client.calls == 0, "Bad year reached model");
-    });
+    for (const auto& [name, change, message] :
+         std::vector<std::tuple<const char*, std::function<void(ExtractionRequest&)>, const char*>>{
+             {"empty_source_before_llm", [](auto& r) { r.source.text.clear(); }, "Empty source reached model"},
+             {"invalid_base64_before_llm", [](auto& r) { r.source.base64_images = {"bad!"}; }, "Bad image reached model"},
+             {"invalid_year_before_llm", [](auto& r) { r.reference_year = 1999; }, "Bad year reached model"}}) {
+        test(name, [&] {
+            MockLLMClient mock_client;
+            DeadlineExtractor extractor(mock_client);
+            auto source_request = source;
+            change(source_request);
+            auto result = extractor.extract(source_request);
+            require(!result && mock_client.calls == 0, message);
+        });
+    }
     test("markdown_fence", [&] {
         auto result =
             DeadlineExtractor::parse_response("```json\r\n" + complete.dump() + "\r\n```", source);

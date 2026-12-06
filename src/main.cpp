@@ -65,6 +65,7 @@ double read_number(const std::string& text) {
 
 void print_usage() {
     std::cout << "Cach chay:\n"
+              << "  ai_agent --schedule --model TEN_MODEL --request request.json --output result.json\n"
               << "  ai_agent --agent --model TEN_MODEL --goal \"Tinh 15 + 17 bang calculator\"\n"
               << "  ai_agent.exe   (nhap cau hinh va cau hoi truc tiep)\n"
               << "  ai_agent --model TEN_MODEL --text assets/chat_prompt.txt\n"
@@ -94,6 +95,9 @@ std::string ask(const std::string& label, const std::string& default_value = "")
 }
 
 int run_application(int argc, char* argv[]) {
+    if (argc > 1 && std::string_view(argv[1]) == "--schedule") {
+        return run_schedule_application(argc, argv);
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--agent") {
         return run_agent_application(argc, argv);
     }
