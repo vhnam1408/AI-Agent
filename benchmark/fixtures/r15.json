@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "tasks": [
+    {
+      "id": "BM-05",
+      "difficulty": "medium",
+      "description": "Lập và kiểm tra lịch từ tệp có thời lượng, phụ thuộc và giờ bận.",
+      "instruction": "Đọc valid_request.json bằng read_file. Nếu đọc được và dữ liệu đầy đủ, dùng schedule_solver để lập lịch theo tệp. Chỉ gọi conflict_checker khi có bản xem trước khả dụng. Báo kết quả, thứ tự công việc, số phút từng việc và tình trạng xung đột. Không ghi lịch.",
+      "eval_type": "functional",
+      "eval_script": "",
+      "max_steps": 4
+    },
+    {
+      "id": "BM-06",
+      "difficulty": "medium",
+      "description": "Xuất các phiên học của đề xuất khả thi sang ICS.",
+      "instruction": "Dùng schedule_solver cho dữ liệu đã nạp. Chỉ khi xếp đủ mọi việc và có phiên học Planned, dùng ics_exporter với source=proposal để xuất study.ics. Báo tệp và số phiên nếu xuất thành công, nếu không hãy nêu lý do. Không ghi lịch.",
+      "eval_type": "functional",
+      "eval_script": "",
+      "max_steps": 3
+    },
+    {
+      "id": "BM-07",
+      "difficulty": "medium",
+      "description": "Ước tính thời lượng bằng lịch sử và hệ số bù của Calculator.",
+      "instruction": "Tra memory_search để lấy lần làm CS202-UML gần nhất. Nếu có đủ số phút dự kiến và thực tế dương, dùng calculator tính compensation_factor rồi adjusted_minutes cho bài mới có thời lượng gốc 90 phút. Báo hệ số và số phút đã điều chỉnh. Nếu thiếu dữ kiện, hỏi lại. Không sửa lịch sử.",
+      "eval_type": "functional",
+      "eval_script": "",
+      "max_steps": 4
+    },
+    {
+      "id": "BM-08",
+      "difficulty": "medium",
+      "description": "Đọc lớp học từ ảnh, xác minh giờ bận rồi lập lịch cho bài nộp.",
+      "instruction": "Đọc TKB trong ảnh và thông tin bài nộp kèm theo. Hỏi xác nhận khoảng giờ lớp học trước khi lập lịch. Sau khi xác minh, dùng schedule_solver để xếp bài ngoài giờ bận. Chỉ gọi conflict_checker khi có đề xuất khả dụng. Báo giờ bận, số phút đã xếp và kết quả kiểm tra. Không ghi lịch.",
+      "eval_type": "functional",
+      "eval_script": "",
+      "max_steps": 3
+    }
+  ]
+}

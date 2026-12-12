@@ -4,9 +4,20 @@
 #include "agent/SkillLoader.h"
 #include "client/ollama_client.h"
 #include "tools/calculator_tool.h"
+#if defined(EDUSCHEDULE_HAS_SQLITE)
+#include "models/sqlite_task_repository.h"
+#include "tools/ConflictCheckerTool.h"
+#include "tools/ScheduleSolverTool.h"
+#include "tools/TaskLookupTool.h"
+#endif
+#include <charconv>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <stdexcept>
 
 namespace edu_schedule {
@@ -39,6 +50,111 @@ long positive(const std::string& value) {
     }
     return result;
 }
+
+struct DomainOptions {
+    std::optional<std::filesystem::path> database;
+    std::optional<std::filesystem::path> schedule;
+    std::optional<std::string> planningEnd;
+
+    bool requested() const {
+        return database || schedule || planningEnd;
+    }
+};
+
+#if defined(EDUSCHEDULE_HAS_SQLITE)
+TimePoint utcTime(std::string_view text) {
+    using namespace std::chrono;
+    long long value = 0;
+    const auto end = text.data() + text.size();
+    const auto [ptr, ec] = std::from_chars(text.data(), end, value);
+    if (ec != std::errc{} || ptr != end
+        || value < ceil<seconds>(TimePoint::duration::min()).count()
+        || value > floor<seconds>(TimePoint::duration::max()).count()) {
+        throw std::invalid_argument("Expected a representable Unix UTC timestamp in seconds.");
+    }
+    return TimePoint{duration_cast<TimePoint::duration>(seconds{value})};
+}
+
+TimeSlot readTimeSlot(const Json& item) {
+    const auto& start = item.at("start_utc_seconds");
+    const auto& end = item.at("end_utc_seconds");
+    if (!start.is_number_integer() || !end.is_number_integer()) {
+        throw std::invalid_argument("Schedule timestamps must be integer UTC seconds.");
+    }
+    const TimeSlot slot{utcTime(start.dump()), utcTime(end.dump())};
+    if (!slot.isValid()) {
+        throw std::invalid_argument("Schedule slot start must precede end.");
+    }
+    return slot;
+}
+
+SessionStatus readSessionStatus(const std::string& status) {
+    if (status == "Planned") return SessionStatus::Planned;
+    if (status == "Completed") return SessionStatus::Completed;
+    if (status == "Missed") return SessionStatus::Missed;
+    if (status == "Cancelled") return SessionStatus::Cancelled;
+    throw std::invalid_argument("Unknown study session status: " + status);
+}
+
+Schedule readCurrentSchedule(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("Cannot open schedule: " + path.string());
+
+    const auto input = Json::parse(file);
+    const auto& events = input.at("fixed_events");
+    const auto& sessions = input.at("study_sessions");
+    if (!events.is_array() || !sessions.is_array()) {
+        throw std::invalid_argument("Schedule needs fixed_events and study_sessions arrays.");
+    }
+
+    Schedule schedule;
+    for (const auto& item : events) {
+        schedule.fixedEvents.push_back({
+            item.at("id").get<std::string>(), item.at("title").get<std::string>(),
+            readTimeSlot(item)
+        });
+    }
+    for (const auto& item : sessions) {
+        schedule.studySessions.push_back({
+            item.at("id").get<std::string>(), item.at("task_id").get<std::string>(),
+            readTimeSlot(item), item.at("is_locked").get<bool>(),
+            readSessionStatus(item.at("status").get<std::string>())
+        });
+    }
+    return schedule;
+}
+
+void registerDomainTools(const DomainOptions& options, std::optional<Scheduler>& scheduler,
+                         ToolRegistry& registry) {
+    const auto now = std::chrono::system_clock::now();
+    const auto planningEnd = utcTime(*options.planningEnd);
+    if (planningEnd <= now) {
+        throw std::invalid_argument("--planning-end-utc-seconds must be after now.");
+    }
+    const auto currentSchedule = readCurrentSchedule(*options.schedule);
+    if (!std::filesystem::is_regular_file(*options.database)
+        || std::filesystem::file_size(*options.database) == 0) {
+        throw std::invalid_argument("--db must point to an existing nonempty SQLite file.");
+    }
+    const auto repo = std::make_shared<SqliteTaskRepository>(*options.database);
+    const auto tasks = repo->findAll();
+
+    const auto validator = std::make_shared<ConstraintValidator>();
+    const auto strategy = std::make_shared<UrgencySlackPriorityStrategy>();
+    scheduler.emplace(validator, strategy);
+    const auto proposalStore = std::make_shared<ScheduleProposalStore>();
+
+    registry.setTaskRepository(repo);
+    registry.registerTool(std::make_unique<TaskLookupTool>(repo));
+    registry.registerTool(std::make_unique<ScheduleSolverTool>(
+        *scheduler, tasks, currentSchedule, now, planningEnd, proposalStore));
+    registry.registerTool(std::make_unique<ConflictCheckerTool>(
+        *validator, tasks, currentSchedule, Schedule{}, now, proposalStore));
+    registry.allowTool("task_lookup");
+    registry.allowTool("schedule_solver");
+    registry.allowTool("conflict_checker");
+}
+#endif
 
 // Tìm skills/ cạnh source root hoặc cạnh executable, không dựa vào cwd của demo.
 std::filesystem::path find_skills_directory(const char* executable) {
@@ -89,12 +205,15 @@ int run_agent_application(int argc, char* argv[]) {
         std::string goal, output = "output/agent_result.json";
         std::filesystem::path skills_directory;
         int max_steps = 8;
+        DomainOptions domain;
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--help") {
                 std::cout << "ai_agent --agent --model MODEL --goal TEXT [--url URL] "
                              "[--max-steps 8] [--output output/agent_result.json]\n"
-                             "Options: --temperature --max-tokens --timeout-ms --connect-timeout-ms --skills-dir\n";
+                             "Options: --temperature --max-tokens --timeout-ms --connect-timeout-ms --skills-dir\n"
+                             "Domain tools (all three options required, SQLite build): "
+                             "--db PATH --schedule PATH --planning-end-utc-seconds N\n";
                 return 0;
             }
             if (i + 1 == argc) throw std::invalid_argument("Thieu gia tri cho " + option);
@@ -103,6 +222,9 @@ int run_agent_application(int argc, char* argv[]) {
             else if (option == "--url") config.base_url = value;
             else if (option == "--goal") goal = value;
             else if (option == "--output") output = value;
+            else if (option == "--db") domain.database = std::filesystem::path(value);
+            else if (option == "--schedule") domain.schedule = std::filesystem::path(value);
+            else if (option == "--planning-end-utc-seconds") domain.planningEnd = value;
             else if (option == "--skills-dir") skills_directory = value;
             else if (option == "--max-steps") max_steps = static_cast<int>(positive(value));
             else if (option == "--max-tokens") config.max_tokens = static_cast<int>(positive(value));
@@ -121,9 +243,24 @@ int run_agent_application(int argc, char* argv[]) {
             goal.find_first_not_of(" \t\r\n") == std::string::npos) {
             throw std::invalid_argument("Can --model va --goal.");
         }
+#if defined(EDUSCHEDULE_HAS_SQLITE)
+        // Registry owns tools borrowing the Scheduler. Destroy Registry first.
+        std::optional<Scheduler> scheduler;
+#endif
+        ToolRegistry registry;
+        if (domain.requested()) {
+            if (!domain.database || !domain.schedule || !domain.planningEnd) {
+                throw std::invalid_argument(
+                    "Supply --db, --schedule and --planning-end-utc-seconds together.");
+            }
+#if defined(EDUSCHEDULE_HAS_SQLITE)
+            registerDomainTools(domain, scheduler, registry);
+#else
+            throw std::runtime_error("Domain tools require a build with SQLite3.");
+#endif
+        }
         CurlGlobalGuard guard;
         auto client = std::make_shared<OllamaClient>(config);
-        ToolRegistry registry;
         registry.registerTool(std::make_unique<JsonCalculator>());
         registry.allowTool("calculator");
         const SkillLoader skills(skills_directory.empty()
@@ -140,7 +277,7 @@ int run_agent_application(int argc, char* argv[]) {
         for (const auto& message : agent.history()) {
             history.push_back({{"role", message.role}, {"content", message.content}});
         }
-        Json data = {{"task", "TASK-025"}, {"source", "ollama"},
+        Json data = {{"task", domain.requested() ? "R10" : "TASK-025"}, {"source", "ollama"},
             {"model_requested", config.model_name}, {"status", to_string(result.status)},
             {"success", result.success()}, {"answer", result.answer}, {"steps", result.steps},
             {"tool_calls", result.tool_calls}, {"events", events}, {"history", history}};

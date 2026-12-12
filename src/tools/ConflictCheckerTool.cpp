@@ -27,7 +27,8 @@ std::string_view ConflictCheckerTool::name() const noexcept {
 }
 
 std::string_view ConflictCheckerTool::description() const noexcept {
-    return "Check schedule conflicts and estimate burnout";
+    return "Validate the latest schedule_solver preview and estimate burnout. "
+           "Run schedule_solver first. Arguments: {}.";
 }
 
 ToolResult ConflictCheckerTool::execute(std::string_view input) {

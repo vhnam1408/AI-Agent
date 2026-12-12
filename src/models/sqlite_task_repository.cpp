@@ -5,6 +5,7 @@
 
 #include <charconv>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -166,9 +167,13 @@ bool executeWrite(sqlite3* db, const char* sql, const Task& task, bool requireCh
 }
 
 std::vector<Task> queryTasks(sqlite3* db, const char* suffixSql,
-                             std::optional<std::string_view> arg = std::nullopt) {
+                             std::optional<std::string_view> arg = std::nullopt,
+                             bool reportErrors = false) {
     std::vector<Task> result;
-    if (db == nullptr) return result;
+    if (db == nullptr) {
+        if (reportErrors) throw std::runtime_error("SQLite task database is not open.");
+        return result;
+    }
 
     const std::string sql = std::string(
         "SELECT task_id, course_id, title, priority, status, "
@@ -176,12 +181,16 @@ std::vector<Task> queryTasks(sqlite3* db, const char* suffixSql,
     ) + suffixSql;
 
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &raw, nullptr) != SQLITE_OK) return result;
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &raw, nullptr) != SQLITE_OK) {
+        if (reportErrors) throw std::runtime_error(sqlite3_errmsg(db));
+        return result;
+    }
     StmtPtr stmt(raw);
 
     if (arg.has_value() && bindText(stmt.get(), 1, *arg) != SQLITE_OK) return result;
 
-    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+    int stepResult;
+    while ((stepResult = sqlite3_step(stmt.get())) == SQLITE_ROW) {
         Task t;
         t.id = colText(stmt.get(), 0);
         t.courseId = colText(stmt.get(), 1);
@@ -207,6 +216,9 @@ std::vector<Task> queryTasks(sqlite3* db, const char* suffixSql,
             }
         }
         result.push_back(std::move(t));
+    }
+    if (reportErrors && stepResult != SQLITE_DONE) {
+        throw std::runtime_error(sqlite3_errmsg(db));
     }
     return result;
 }
@@ -259,7 +271,7 @@ std::optional<Task> SqliteTaskRepository::findById(std::string_view id) const {
 }
 
 std::vector<Task> SqliteTaskRepository::findAll() const {
-    return queryTasks(db_.get(), "ORDER BY rowid ASC;");
+    return queryTasks(db_.get(), "ORDER BY rowid ASC;", std::nullopt, true);
 }
 
 std::vector<Task> SqliteTaskRepository::findByCourse(std::string_view courseId) const {

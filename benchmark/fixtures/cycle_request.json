@@ -1,0 +1,23 @@
+{
+  "kind": "demo_input_snapshot",
+  "time_format": "unix_seconds_utc",
+  "display_timezone": "UTC+07:00",
+  "now_utc_seconds": 1793235600,
+  "planning_end_utc_seconds": 1793372400,
+  "command": {"operation": "preview"},
+  "current_schedule": {"fixed_events": [], "study_sessions": []},
+  "tasks": [
+    {
+      "task_id": "A", "title": "Task A", "course_id": "OOP",
+      "priority": "Mid", "status": "Todo", "estimated_minutes": 30,
+      "remaining_minutes": 30, "official_deadline_utc_seconds": null,
+      "dependencies": ["B"]
+    },
+    {
+      "task_id": "B", "title": "Task B", "course_id": "OOP",
+      "priority": "Mid", "status": "Todo", "estimated_minutes": 30,
+      "remaining_minutes": 30, "official_deadline_utc_seconds": null,
+      "dependencies": ["A"]
+    }
+  ]
+}

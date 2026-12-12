@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.30)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # Project: EduSchedule-Agent (Milestone G1: Architecture Freeze - TASK-05)
@@ -83,6 +83,7 @@ add_library(scheduler_core STATIC
     src/tools/ScheduleSolverTool.cpp
     src/tools/ConflictCheckerTool.cpp
 )
+set_property(TARGET scheduler_core PROPERTY CXX_STANDARD 26)
 target_include_directories(scheduler_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -106,6 +107,12 @@ target_link_libraries(ai_agent PRIVATE
 )
 
 if(SQLite3_FOUND)
+    target_sources(ai_agent PRIVATE
+        src/models/sqlite_task_repository.cpp
+        src/models/Task.cpp
+        src/tools/TaskLookupTool.cpp
+    )
+    target_compile_definitions(ai_agent PRIVATE EDUSCHEDULE_HAS_SQLITE=1)
     if(TARGET SQLite3::SQLite3)
         target_link_libraries(ai_agent PRIVATE SQLite3::SQLite3)
     elseif(TARGET SQLite::SQLite3)

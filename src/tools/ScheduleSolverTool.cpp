@@ -145,7 +145,9 @@ std::string_view ScheduleSolverTool::name() const noexcept {
 }
 
 std::string_view ScheduleSolverTool::description() const noexcept {
-    return "Create a schedule or Recovery preview as JSON; never commits changes";
+    return "Preview scheduling from the loaded tasks and current schedule. Arguments: {} "
+           "or {\"operation\":\"recovery_preview\",\"missed_session_id\":\"ID\"}. "
+           "Run conflict_checker after a successful preview. Preview never commits changes.";
 }
 
 ToolResult ScheduleSolverTool::execute(std::string_view input) {

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <ranges>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -592,29 +593,25 @@ std::vector<TimeSlot> Scheduler::findAvailableSlots(
         );
         if (windowEnd <= windowStart) {
             continue;
-        }
-
+        } 
+        auto fixedSlots= schedule.fixedEvents|std::views::transform([](const FixedEvent& event)-> const TimeSlot&{
+            return event.time; 
+        });
+        auto studySlots = schedule.studySessions| std::views::filter([](const StudySession& session) {
+        return occupiesTime(session.status);
+        })|
+        std::views::transform([] (const StudySession& session)-> const TimeSlot&{
+            return session.time; 
+        });
         std::vector<TimeSlot> occupied;
-        for (const FixedEvent& event : schedule.fixedEvents) {
-            if (event.time.start < windowEnd
-                && windowStart < event.time.end) {
+        for(const TimeSlot& time: std::views::concat(fixedSlots, studySlots)){
+            if(time.start < windowEnd && windowStart < time.end){
                 occupied.push_back({
-                    std::max(event.time.start, windowStart),
-                    std::min(event.time.end, windowEnd)
+                    std::max(time.start, windowStart),
+                    std::min(time.end, windowEnd)
                 });
             }
         }
-        for (const StudySession& session : schedule.studySessions) {
-            if (occupiesTime(session.status)
-                && session.time.start < windowEnd
-                && windowStart < session.time.end) {
-                occupied.push_back({
-                    std::max(session.time.start, windowStart),
-                    std::min(session.time.end, windowEnd)
-                });
-            }
-        }
-
         std::sort(
             occupied.begin(),
             occupied.end(),

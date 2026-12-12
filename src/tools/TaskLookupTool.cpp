@@ -54,7 +54,11 @@ std::string_view TaskLookupTool::name() const noexcept {
 }
 
 std::string_view TaskLookupTool::description() const noexcept {
-    return "Find tasks by ID, course, or status from TaskRepository, or retrieve task details.";
+    return "Read tasks from the configured repository. Arguments: "
+           "{\"action\":\"find_by_id\",\"task_id\":\"ID\"}, "
+           "{\"action\":\"find_by_course\",\"course_id\":\"COURSE\"}, "
+           "{\"action\":\"find_by_status\",\"status\":\"Todo|InProgress|Done|Blocked|Cancelled\"}, "
+           "{\"action\":\"list_all\"} or {\"action\":\"count\"}.";
 }
 
 std::string_view TaskLookupTool::schema() const noexcept {

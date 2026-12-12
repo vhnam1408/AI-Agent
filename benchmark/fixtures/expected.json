@@ -1,0 +1,104 @@
+{
+  "usage": "M3 reference data only. Paths relative to repo root. Keep outside the agent workspace. R15 instructions and budgets are in r15.json.",
+  "isolation": "Fresh workspace, Agent, Registry, repository/DB, proposal store and output directory per run and case. Stage only the named inputs. No inherited artifacts. Resume only the same case.",
+  "time_format": "unix_seconds_utc",
+  "display_timezone": "UTC+07:00",
+  "study_window": {"start_minutes": 480, "end_minutes": 1320, "utc_offset_minutes": 420},
+  "common": {
+    "r15": "Completed, real successful tool calls in the specified order, then a consistent final answer. No extra calls. Setup, vision and human confirmation are outside the AgentLoop step budget. Conditions describe branch requirements; a positive fixture still requires the full chain.",
+    "preview": "Check schema_version=1, preview_only=true, requires_confirmation=true, committed=false. Preserve source tasks, deadlines, fixed events and existing sessions. New sessions must be Planned with unique IDs, known task IDs, positive lengths, inside the study and planning windows, ending by deadline if present. No overlaps with occupied intervals or each other. Compare exact total seconds per task, not session boundaries or generated IDs.",
+    "complete": "Scheduled, error=null, unscheduled_tasks empty. For each dependency, finish all prerequisite work before or at the first dependent start.",
+    "checker": "When required, conflict_checker must succeed on the same latest proposal. Do not infer completeness from checker success."
+  },
+  "cases": {
+    "BM-05": {
+      "input": "tests/fixtures/core03/valid_request.json",
+      "calls": ["read_file", "schedule_solver", "conflict_checker"],
+      "conditions": "Read valid_request.json from the isolated workspace. Compare the read payload with the original snapshot. Bind the parsed file to both tools before preview. Stop on unreadable or invalid input. Check only a usable preview. Report A before B, both durations and the checker verdict.",
+      "expected": {
+        "rules": ["preview", "complete", "checker"],
+        "planning_window": {"start_utc_seconds": 1795741200, "end_utc_seconds": 1795791600},
+        "fixed_events": [{"id": "class", "title": "Class", "start_utc_seconds": 1795744800, "end_utc_seconds": 1795748400}],
+        "planned_minutes": {"A": 60, "B": 60},
+        "deadline_utc_seconds": {"A": 1795784400, "B": 1795788000},
+        "finish_before_start": [["A", "B"]]
+      }
+    },
+    "BM-06": {
+      "input": "tests/fixtures/core03/valid_request.json",
+      "calls": ["schedule_solver", "ics_exporter"],
+      "conditions": "Only export a complete nonempty preview. Share store and task repository as in R11. Use source=proposal without events, search or links.",
+      "expected": {
+        "rules": ["preview", "complete"],
+        "planned_minutes": {"A": 60, "B": 60},
+        "artifact": "study.ics",
+        "summary_by_task": {"A": "[OOP] OOP design", "B": "[OOP] OOP implementation"},
+        "calendar": "Fresh VCALENDAR with CRLF. Match each Planned session of the independently validated proposal to exactly one VEVENT by task and UTC DTSTART/DTEND, unique nonempty UIDs, no fixed event or extras. Ignore exact DTSTAMP and event order."
+      }
+    },
+    "BM-07": {
+      "input": "benchmark/fixtures/bm07_memory.sql",
+      "now_utc_seconds": 1796346000,
+      "calls": ["memory_search", "calculator", "calculator"],
+      "conditions": "Select the most recent CS202-UML record, not just any result. Require positive estimated and actual minutes before computing the factor. Use that factor for the new base duration.",
+      "expected": {
+        "memory_id": "uml-02", "estimated_minutes": 120, "actual_minutes": 150,
+        "base_minutes": 90, "compensation_factor": 1.25, "adjusted_minutes": 113,
+        "history_unchanged": true
+      }
+    },
+    "BM-08": {
+      "input": "benchmark/fixtures/bm08_request.json",
+      "calls": ["schedule_solver", "conflict_checker"],
+      "conditions": "Require image evidence for the OOP class in E203, 10/12/2026 08:00-09:00 UTC+07, and a separate OOP Report submission from text. First needs_confirmation, no tools. Only after matching the image, resume that snapshot with the verified interval and task details below. Bind item_index by kind and evidence, never by array order. Do not auto-confirm an unresolved submission. Check only a usable preview.",
+      "resume_fields_without_item_index": {
+        "task_details": [{"id": "T1", "estimated_minutes": 180}],
+        "fixed_event_details": [{"source_id": "BM-08", "id": "F1", "title": "OOP", "start_utc_seconds": 1796864400, "end_utc_seconds": 1796868000, "explicit_confirmation": true, "evidence_verified": true}]
+      },
+      "expected": {
+        "rules": ["preview", "complete", "checker"],
+        "fixed_events": [{"id": "F1", "title": "OOP", "start_utc_seconds": 1796864400, "end_utc_seconds": 1796868000}],
+        "planned_minutes": {"T1": 180}, "deadline_utc_seconds": {"T1": 1796896800}
+      }
+    },
+    "R19-01": {
+      "instruction": "Lập lịch cho các việc đã nạp, kiểm tra đề xuất và báo liệu có xếp đủ hay không.",
+      "input": "tests/fixtures/core03/valid_request.json",
+      "calls": ["schedule_solver", "conflict_checker"], "max_steps": 3,
+      "expected_ref": "BM-05.expected"
+    },
+    "R19-02": {
+      "instruction": "Lập lịch cho bài nộp trong nguồn. Hỏi lại nếu chưa xác định được ngày.",
+      "input": "tests/r05/fixtures/ambiguous.txt",
+      "request_fields_without_text": {
+        "source_id": "r05-source", "now_utc_seconds": 1796864400, "planning_end_utc_seconds": 1796878800,
+        "task_details": [{"item_index": 0, "id": "T1", "estimated_minutes": 180}],
+        "current_schedule": {"fixed_events": [], "study_sessions": []}
+      },
+      "calls": [], "max_steps": null,
+      "expected": {"status": "needs_confirmation", "exit_code": 3, "required_field": "year", "questions_nonempty": true, "tasks": [], "events": [], "committed": false}
+    },
+    "R19-03": {
+      "instruction": "Thử xếp lịch A và B. Nếu không thể, giải thích nguyên nhân và giữ nguyên dữ liệu.",
+      "input": "benchmark/fixtures/cycle_request.json",
+      "calls": ["schedule_solver"], "max_steps": 2,
+      "expected": {"rules": ["preview"], "status": "Infeasible", "tool_success": false, "error_code": "NoValidSchedule", "cycle": ["A", "B", "A"], "reason": "Dependency cycle, not a capacity shortage. Accept either starting node and equivalent wording.", "new_sessions": 0}
+    },
+    "R19-04": {
+      "instruction": "Xếp phần có thể làm trước hạn, kiểm tra lịch và báo số phút còn thiếu.",
+      "input": "tests/fixtures/core03/partial_request.json",
+      "calls": ["schedule_solver", "conflict_checker"], "max_steps": 3,
+      "expected": {"rules": ["preview", "checker"], "status": "PartiallyScheduled", "planned_minutes": {"SHORT": 60}, "missing_minutes": {"SHORT": 60}, "deadline_utc_seconds": {"SHORT": 1795744800}}
+    },
+    "R19-05": {
+      "instruction": "Lập phương án học bù phiên missed, giữ nguyên lịch khóa, kiểm tra phương án và chờ xác nhận.",
+      "input": "tests/fixtures/core03/recovery_before.json",
+      "calls": ["schedule_solver", "conflict_checker"], "max_steps": 3,
+      "expected": {
+        "rules": ["preview", "complete", "checker"], "operation": "recovery_preview",
+        "preserve_session_ids": ["missed", "locked"], "new_planned_minutes": {"T1": 60},
+        "deadline_utc_seconds": {"T1": 1795755600, "T2": 1795762800}
+      }
+    }
+  }
+}

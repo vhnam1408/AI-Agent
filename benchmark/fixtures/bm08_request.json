@@ -1,0 +1,8 @@
+{
+  "source_id": "BM-08",
+  "text": "Submit Report for OOP on 10/12/2026 at 17:00 UTC+07:00.",
+  "image": "bm08_timetable.png",
+  "now_utc_seconds": 1796864400,
+  "planning_end_utc_seconds": 1796882400,
+  "current_schedule": {"fixed_events": [], "study_sessions": []}
+}

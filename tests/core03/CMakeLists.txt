@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.30)
 project(core03_offline LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
@@ -16,6 +16,7 @@ add_library(core03_core STATIC
     "${REPO_ROOT}/src/tools/ConflictCheckerTool.cpp"
     "${REPO_ROOT}/src/agent/tool_registry.cpp"
 )
+set_property(TARGET core03_core PROPERTY CXX_STANDARD 26)
 target_include_directories(core03_core PUBLIC
     "${REPO_ROOT}/src" "${REPO_ROOT}/include")
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
