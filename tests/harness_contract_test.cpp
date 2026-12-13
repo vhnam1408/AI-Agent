@@ -448,6 +448,187 @@ int main() {
     }
     std::cout << "[PASS] Tach roi StepHook sau runTask.\n";
 
+    // 11. R16: FunctionalEvaluator kiem chung file thuc te (tra loi dung chu nhung sai/thieu file phai truot)
+    {
+        const auto r16Dir = outDir / "r16_files";
+        std::filesystem::create_directories(r16Dir, ec);
+        const auto resultFile = r16Dir / "result.txt";
+
+        Trajectory okTraj("R16-FILE", "fake-model");
+        Step s;
+        s.step_id = 1;
+        s.action_type = "final_answer";
+        okTraj.addStep(s);
+        okTraj.setSuccess(true);
+        okTraj.setFinalAnswer("Da tinh xong 15 * 17 = 255 va luu vao result.txt");
+
+        FunctionalEvaluator funcEval(r16Dir);
+
+        BenchmarkTask fileTask = makeTask("R16-FILE", {"255", "result.txt"});
+        fileTask.eval_type = "functional";
+        fileTask.expected_files.push_back(FileExpectation{
+            resultFile, true, {"255"}, {"ERROR"}
+        });
+
+        // Ca doi chung 1: tra loi dung chu nhung file chua ton tai -> PHAI TRUOT
+        const EvaluationResult missingFileRes = funcEval.evaluate(okTraj, fileTask);
+        check(!missingFileRes.passed && missingFileRes.failure_reason.find("Missing expected file") != std::string::npos,
+              "R16: Tra loi dung chu nhung thieu file phai bi cham truot");
+
+        // Ca doi chung 2: file ton tai nhung sai noi dung -> PHAI TRUOT
+        {
+            std::ofstream out(resultFile, std::ios::binary);
+            out << "Ket qua sai: 999";
+        }
+        const EvaluationResult wrongContentRes = funcEval.evaluate(okTraj, fileTask);
+        check(!wrongContentRes.passed && wrongContentRes.failure_reason.find("missing required text") != std::string::npos,
+              "R16: Tra loi dung chu nhung sai noi dung file phai bi cham truot");
+
+        // Ca doi chung 3: file chua chuoi cam -> PHAI TRUOT
+        {
+            std::ofstream out(resultFile, std::ios::binary);
+            out << "255 ERROR";
+        }
+        const EvaluationResult forbiddenRes = funcEval.evaluate(okTraj, fileTask);
+        check(!forbiddenRes.passed && forbiddenRes.failure_reason.find("forbidden text") != std::string::npos,
+              "R16: File chua chuoi cam phai bi cham truot");
+
+        // Ca dung: file ton tai va dung noi dung -> DAT 1.0
+        {
+            std::ofstream out(resultFile, std::ios::binary);
+            out << "Ket qua: 255";
+        }
+        const EvaluationResult passFileRes = funcEval.evaluate(okTraj, fileTask);
+        check(passFileRes.passed && passFileRes.score == 1.0,
+              "R16: File dung noi dung phai dat 1.0");
+    }
+    std::cout << "[PASS] R16 FunctionalEvaluator kiem chung file thuc te va chan ca tra loi ao.\n";
+
+#ifdef EDUSCHEDULE_EVAL_HAS_SQLITE
+    // 12. R16: FunctionalEvaluator kiem chung ban ghi trong SQLite DB thuc te
+    {
+        const auto dbDir = outDir / "r16_db";
+        std::filesystem::create_directories(dbDir, ec);
+        const auto dbFile = dbDir / "check.db";
+
+        sqlite3* rawDb = nullptr;
+        check(sqlite3_open(dbFile.string().c_str(), &rawDb) == SQLITE_OK && rawDb != nullptr,
+              "Khong tao duoc DB kiem thu R16");
+        const char* setupSql =
+            "CREATE TABLE memories (memory_id TEXT PRIMARY KEY, content TEXT NOT NULL);"
+            "INSERT INTO memories (memory_id, content) VALUES ('m1', 'Deadline OOP 20/12/2026');";
+        check(sqlite3_exec(rawDb, setupSql, nullptr, nullptr, nullptr) == SQLITE_OK,
+              "Khong nap duoc du lieu DB kiem thu R16");
+        sqlite3_close_v2(rawDb);
+
+        Trajectory dbTraj("R16-DB", "fake-model");
+        Step s;
+        s.step_id = 1;
+        s.action_type = "final_answer";
+        dbTraj.addStep(s);
+        dbTraj.setSuccess(true);
+        dbTraj.setFinalAnswer("Da luu Deadline OOP vao SQLite");
+
+        FunctionalEvaluator funcEval(dbDir);
+
+        // Ca dung: DB co ban ghi khop
+        BenchmarkTask okDbTask = makeTask("R16-DB", {"Deadline OOP"});
+        okDbTask.eval_type = "functional";
+        okDbTask.expected_db.push_back(DbExpectation{dbFile, "memories", "content", "20/12/2026", 1});
+        const EvaluationResult okDbRes = funcEval.evaluate(dbTraj, okDbTask);
+        check(okDbRes.passed && okDbRes.score == 1.0, "R16: DB dung ban ghi phai dat 1.0");
+
+        // Ca doi chung 1: tra loi dung chu nhung DB thieu ban ghi -> PHAI TRUOT
+        BenchmarkTask missRowTask = makeTask("R16-DB-MISS", {"Deadline OOP"});
+        missRowTask.eval_type = "functional";
+        missRowTask.expected_db.push_back(DbExpectation{dbFile, "memories", "content", "KHONG_TON_TAI", 1});
+        const EvaluationResult missRowRes = funcEval.evaluate(dbTraj, missRowTask);
+        check(!missRowRes.passed && missRowRes.failure_reason.find("DB check failed") != std::string::npos,
+              "R16: Tra loi dung chu nhung DB khong co ban ghi phai truot");
+
+        // Ca doi chung 2: DB khong ton tai -> PHAI TRUOT
+        BenchmarkTask noDbTask = makeTask("R16-DB-NONE", {"Deadline OOP"});
+        noDbTask.eval_type = "functional";
+        noDbTask.expected_db.push_back(DbExpectation{dbDir / "missing.db", "memories", "content", "OOP", 1});
+        const EvaluationResult noDbRes = funcEval.evaluate(dbTraj, noDbTask);
+        check(!noDbRes.passed && noDbRes.failure_reason.find("Missing expected SQLite") != std::string::npos,
+              "R16: Thieu file SQLite phai truot");
+
+        // Ca doi chung 3: ten bang khong hop le (chan SQL injection) -> PHAI TRUOT
+        BenchmarkTask badIdentTask = makeTask("R16-DB-INJ", {"Deadline OOP"});
+        badIdentTask.eval_type = "functional";
+        badIdentTask.expected_db.push_back(DbExpectation{dbFile, "memories; DROP TABLE memories", "", "", 1});
+        const EvaluationResult badIdentRes = funcEval.evaluate(dbTraj, badIdentTask);
+        check(!badIdentRes.passed && badIdentRes.failure_reason.find("invalid table identifier") != std::string::npos,
+              "R16: Ten bang SQL khong hop le phai bi chan");
+    }
+    std::cout << "[PASS] R16 FunctionalEvaluator kiem chung SQLite DB thuc te va chan ca ao.\n";
+#endif
+
+    // 13. R16: VLMEvaluator kiem chung bang chung anh va thong tin ky vong
+    {
+        VLMEvaluator vlmEval;
+
+        BenchmarkTask vlmTask = makeTask("R16-VLM", {"OOP", "E203", "08:00"});
+        vlmTask.eval_type = "vlm";
+        vlmTask.expected_image = "timetable.png";
+
+        // Ca doi chung 1: tra loi dung tu khoa nhung khong co bang chung anh -> PHAI TRUOT
+        Trajectory noImgTraj("R16-VLM", "fake-vlm");
+        Step plainStep;
+        plainStep.step_id = 1;
+        plainStep.action_type = "final_answer";
+        noImgTraj.addStep(plainStep);
+        noImgTraj.setSuccess(true);
+        noImgTraj.setFinalAnswer("Mon OOP hoc luc 08:00 tai phong E203");
+        const EvaluationResult noImgRes = vlmEval.evaluate(noImgTraj, vlmTask);
+        check(!noImgRes.passed && noImgRes.failure_reason.find("Missing visual evidence") != std::string::npos,
+              "R16 VLM: Thieu bang chung anh phai truot");
+
+        // Ca doi chung 2: sai ten anh ky vong -> PHAI TRUOT
+        Trajectory wrongImgTraj("R16-VLM", "fake-vlm");
+        Step wrongImgStep;
+        wrongImgStep.step_id = 1;
+        wrongImgStep.action_type = "final_answer";
+        wrongImgStep.evidence = Json{{"image", "other.png"}, {"extraction", {{"items", Json::array()}}}};
+        wrongImgTraj.addStep(wrongImgStep);
+        wrongImgTraj.setSuccess(true);
+        wrongImgTraj.setFinalAnswer("Mon OOP hoc luc 08:00 tai phong E203");
+        const EvaluationResult wrongImgRes = vlmEval.evaluate(wrongImgTraj, vlmTask);
+        check(!wrongImgRes.passed && wrongImgRes.failure_reason.find("Expected image 'timetable.png'") != std::string::npos,
+              "R16 VLM: Sai anh ky vong phai truot");
+
+        // Ca doi chung 3: dung anh nhung thieu thong tin ky vong -> PHAI TRUOT voi diem tung phan
+        Trajectory partialVlmTraj("R16-VLM", "fake-vlm");
+        Step okImgStep;
+        okImgStep.step_id = 1;
+        okImgStep.action_type = "final_answer";
+        okImgStep.evidence = Json{{"image", "timetable.png"}, {"extraction", {{"course", "OOP"}}}};
+        partialVlmTraj.addStep(okImgStep);
+        partialVlmTraj.setSuccess(true);
+        partialVlmTraj.setFinalAnswer("Mon OOP luc 08:00");
+        const EvaluationResult partialRes = vlmEval.evaluate(partialVlmTraj, vlmTask);
+        check(!partialRes.passed && partialRes.score > 0.0 && partialRes.score < 1.0,
+              "R16 VLM: Thieu phong hoc E203 phai truot voi diem tung phan");
+
+        // Ca dung: dung anh + du thong tin ky vong -> DAT 1.0
+        Trajectory okVlmTraj("R16-VLM", "fake-vlm");
+        Step fullImgStep;
+        fullImgStep.step_id = 1;
+        fullImgStep.action_type = "final_answer";
+        fullImgStep.evidence = Json{
+            {"image", "timetable.png"},
+            {"extraction", {{"course", "OOP"}, {"room", "E203"}}}
+        };
+        okVlmTraj.addStep(fullImgStep);
+        okVlmTraj.setSuccess(true);
+        okVlmTraj.setFinalAnswer("Lop OOP bat dau luc 08:00");
+        const EvaluationResult okVlmRes = vlmEval.evaluate(okVlmTraj, vlmTask);
+        check(okVlmRes.passed && okVlmRes.score == 1.0,
+              "R16 VLM: Dung anh va du ky vong phai dat 1.0");
+    }
+    std::cout << "[PASS] R16 VLMEvaluator kiem chung anh va ky vong trich xuat.\n";
+
     std::filesystem::remove_all(outDir, ec);
     std::cout << "=== TAT CA TEST HARNESS CONTRACT DA VUOT QUA ===\n";
     return 0;
