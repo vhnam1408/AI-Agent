@@ -31,7 +31,7 @@ int main() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    std::cout << "=== [TASK-24] Unit Test: ICSExporterTool + WebSearchTool ===\n";
+    std::cout << "[TEST] ICSExporterTool + WebSearchTool\n";
 
     // Tự động tìm tệp Mock JSON dù chạy từ thư mục gốc dự án hay từ trong thư mục build/
     const std::filesystem::path mockSearchPath =
@@ -40,7 +40,10 @@ int main() {
             : std::filesystem::path("../assets/mock_web_search.json");
     auto webSearch = std::make_shared<WebSearchTool>(mockSearchPath, "");
 
-    const std::filesystem::path outputIcsPath = "task24_schedule.ics";
+    const std::filesystem::path outputIcsPath =
+        std::filesystem::temp_directory_path() / "eduschedule_task24_schedule.ics";
+    std::error_code ec;
+    std::filesystem::remove(outputIcsPath, ec);
     ICSExporterTool exporter(outputIcsPath, webSearch);
 
     // 1. Kiểm tra định danh ITool, bắt lỗi JSON và chặn Path Traversal
@@ -64,7 +67,6 @@ int main() {
     // - Ca 2: Thứ Hai 09/11/2026, 14:00 - 16:00 chiều (07:00 - 09:00 UTC)
     // - Ca 3: Thứ Ba  10/11/2026, 19:00 - 21:00 tối  (12:00 - 14:00 UTC)
     const std::string validPayload = R"JSON({
-        "output_path": "task24_schedule.ics",
         "events": [
             {
                 "uid": "task24-oop-20261109@eduschedule.agent",
@@ -121,7 +123,7 @@ int main() {
           "Thiếu link DAG tự động lấy từ WebSearchTool");
 
     std::cout << "  [PASS] 3. Xác thực cấu trúc RFC 5545 (CRLF) & đính kèm đủ 4 link tài liệu học tập\n";
-    std::cout << "  -> Đã xuất tệp lịch thực tế tại: " << std::filesystem::absolute(outputIcsPath).string() << "\n";
-    std::cout << "=== ALL ICS EXPORTER TOOL TESTS PASSED! ===\n";
+    std::filesystem::remove(outputIcsPath, ec);
+    std::cout << "[DONE] All ICSExporterTool tests passed.\n";
     return 0;
 }

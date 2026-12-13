@@ -22,10 +22,7 @@ using UniqueFilePtr = std::unique_ptr<std::FILE, FileDeleter>;
 
 } // namespace
 
-// ============================================================================
-// Hiện thực Step & Trajectory (TASK-16)
-// ============================================================================
-
+// Step & Trajectory serialization
 nlohmann::json Step::toJson() const {
     nlohmann::json result = {
         {"step_id", step_id},
@@ -121,10 +118,7 @@ std::expected<void, std::string> Trajectory::saveToFile(
     }
 }
 
-// ============================================================================
-// Hiện thực IcsExporter chuẩn RFC 5545 bằng C++20 std::format & C++23 std::print
-// ============================================================================
-
+// IcsExporter chuẩn RFC 5545 (CRLF, UTC, escape TEXT)
 std::string IcsExporter::formatUtcTimestamp(TimePoint tp) {
     const auto secTp = std::chrono::floor<std::chrono::seconds>(tp);
     const auto dayTp = std::chrono::floor<std::chrono::days>(secTp);

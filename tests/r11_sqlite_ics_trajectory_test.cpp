@@ -289,6 +289,6 @@ int main(int argc, char* argv[]) {
     std::cout << "[PASS] 3. Edge cases (thieu proposal, Infeasible, loi ghi file .ics) dat 100%.\n";
 
     std::filesystem::remove_all(workDir, ec);
-    std::cout << "=== TAT CA KIEM THU TICH HOP R11 DA VUOT QUA ===\n";
+    std::cout << "[DONE] Tat ca kiem thu tich hop R11 da vuot qua.\n";
     return 0;
 }

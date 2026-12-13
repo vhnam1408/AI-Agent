@@ -10,15 +10,8 @@ struct sqlite3;
 
 namespace edu_schedule {
 
-// ============================================================================
-// SqliteTaskRepository: Kho lưu trữ Task bền vững trên SQLite (TASK-20)
-//
-// Cài đặt đầy đủ hợp đồng ITaskRepository để thay thế tương thích (Liskov) cho
-// InMemoryTaskRepository mà không cần sửa đổi tầng nghiệp vụ hay các Tool khác:
-// - Quản lý vòng đời kết nối sqlite3* và sqlite3_stmt* tự động bằng RAII.
-// - Sử dụng 100% Prepared Statements để chống SQL Injection tuyệt đối.
-// - Đảm bảo toàn vẹn giao dịch (Transaction) và khóa ngoại (Foreign Keys).
-// ============================================================================
+// Kho lưu trữ Task bền vững trên SQLite, thay thế tương thích (LSP) cho InMemoryTaskRepository.
+// Quản lý sqlite3*/sqlite3_stmt* bằng RAII, dùng Prepared Statements và Transaction.
 class SqliteTaskRepository final : public ITaskRepository {
 public:
     explicit SqliteTaskRepository(std::filesystem::path dbPath = "eduschedule.db");

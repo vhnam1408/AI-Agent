@@ -8,18 +8,8 @@
 
 namespace edu_schedule {
 
-// ============================================================================
-// WebSearchTool: Công cụ tìm kiếm tài liệu học tập trực tuyến (TASK-20)
-//
-// Tên đăng ký trong ToolRegistry: "web_search"
-// Đầu vào (input):
-//   - Chuỗi truy vấn thuần: "C++20 std::format documentation"
-//   - Hoặc JSON: {"query": "C++20 std::format", "limit": 3}
-// Cơ chế dự phòng (Workaround):
-//   - Gọi HTTP GET tới DuckDuckGo / SearXNG JSON API qua libcurl (RAII).
-//   - Tự động chuyển sang đọc tệp JSON mẫu (mockJsonPath) khi mất mạng,
-//     bị giới hạn API hoặc máy chủ không phản hồi để không làm gián đoạn test.
-// ============================================================================
+// Tool "web_search": truy vấn DuckDuckGo/SearXNG qua libcurl (RAII) và tự động
+// fallback sang tệp Mock JSON offline khi mất mạng hoặc API không phản hồi.
 class WebSearchTool final : public ITool {
 public:
     explicit WebSearchTool(

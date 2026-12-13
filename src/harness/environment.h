@@ -6,10 +6,7 @@
 
 namespace edu_schedule {
 
-// ============================================================================
-// IEnvironment: Interface thuần ảo đại diện cho môi trường thực thi (Phòng thi)
-// Đảm bảo tính độc lập: Agent không quan tâm mình đang chạy trên máy thật hay hộp cát
-// ============================================================================
+// Interface thuần ảo đại diện cho môi trường thực thi (tách biệt Native và Sandbox).
 class IEnvironment {
 public:
     virtual ~IEnvironment() = default;
@@ -30,21 +27,14 @@ public:
     [[nodiscard]] virtual bool isPathAllowed(const std::filesystem::path& targetPath) const = 0;
 };
 
-// ============================================================================
-// NativeEnvironment: Môi trường chạy trực tiếp trên máy chủ / thư mục dự án
-// ============================================================================
+// Môi trường chạy trực tiếp trên thư mục làm việc của hệ thống.
 class NativeEnvironment : public IEnvironment {
 public:
     explicit NativeEnvironment(std::filesystem::path workingDir = std::filesystem::current_path())
         : workingDir_(std::move(workingDir)) {}
 
-    void setup() override {
-        // Native không cần tạo môi trường cách ly đặc biệt
-    }
-
-    void teardown() override {
-        // Native giữ nguyên trạng thái làm việc
-    }
+    void setup() override {}
+    void teardown() override {}
 
     [[nodiscard]] std::filesystem::path getWorkingDir() const override {
         return workingDir_;
@@ -56,16 +46,14 @@ public:
 
     [[nodiscard]] bool isPathAllowed(const std::filesystem::path& targetPath) const override {
         (void)targetPath;
-        return true; // Native cho phép truy cập theo quyền người dùng
+        return true;
     }
 
 private:
     std::filesystem::path workingDir_;
 };
 
-// ============================================================================
-// SandboxEnvironment: Môi trường hộp cát cách ly, giới hạn phạm vi truy cập file
-// ============================================================================
+// Môi trường hộp cát cách ly, giới hạn phạm vi truy cập file trong sandboxDir_.
 class SandboxEnvironment : public IEnvironment {
 public:
     explicit SandboxEnvironment(std::filesystem::path sandboxDir)

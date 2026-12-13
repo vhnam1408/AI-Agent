@@ -36,7 +36,7 @@ int main() {
     std::error_code ec;
     std::filesystem::remove(testDbPath, ec);
 
-    std::cout << "=== BAT DAU KIEM THU TASK-12: MEMORY TOOL & SQLITE ===\n";
+    std::cout << "[TEST] MemoryTool & SQLite\n";
 
     MemorySaveTool saveTool(testDbPath);
     MemorySearchTool searchTool(testDbPath);
@@ -91,6 +91,6 @@ int main() {
 
     // Dọn dẹp file database nháp sau khi test xong
     std::filesystem::remove(testDbPath, ec);
-    std::cout << "=== TAT CA TEST TASK-12 DA VUOT QUA [100% PASS] ===\n";
+    std::cout << "[DONE] Tat ca test MemoryTool & SQLite da vuot qua.\n";
     return 0;
 }

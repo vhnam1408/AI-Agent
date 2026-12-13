@@ -30,7 +30,7 @@ TimePoint makeUtcTime(int year, unsigned month, unsigned day, int hour, int minu
 } // namespace
 
 int main() {
-    std::print("=== BAT DAU KIEM THU TASK-16: TRAJECTORY JSON & RFC 5545 ICS EXPORTER ===\n");
+    std::print("[TEST] Trajectory JSON & RFC 5545 ICS Exporter\n");
 
     // 1. Kiểm thử Step & Trajectory xuất JSON và lưu file (trajectory.cpp)
     Trajectory traj("task_16_demo", "qwen3.5:9b");
@@ -68,7 +68,8 @@ int main() {
     check(jsonOut["steps"].size() == 2, "Sai so luong steps trong Trajectory JSON");
     check(jsonOut["steps"][0]["action"]["tool"] == "schedule_solver", "Sai ten tool trong Step 1");
 
-    const std::filesystem::path tempJsonPath = "test_trajectory_task16.json";
+    const auto tempDir = std::filesystem::temp_directory_path();
+    const std::filesystem::path tempJsonPath = tempDir / "test_trajectory_task16.json";
     const auto jsonSaved = traj.saveToFile(tempJsonPath);
     check(jsonSaved.has_value(), "Khong the luu file JSON tam");
     check(std::filesystem::exists(tempJsonPath), "File JSON tam khong ton tai");
@@ -122,7 +123,7 @@ int main() {
         IcsExporter::formatUtcTimestamp(fixedStamp) == "20261030T150000Z",
         "Dinh dang UTC timestamp sai");
 
-    const std::filesystem::path sampleIcsPath = "sample.ics";
+    const std::filesystem::path sampleIcsPath = tempDir / "eduschedule_sample.ics";
     const bool icsSaved = IcsExporter::saveToFile(sampleIcsPath, mockEvents, fixedStamp);
     check(icsSaved, "IcsExporter::saveToFile that bai");
     check(std::filesystem::exists(sampleIcsPath), "File sample.ics khong ton tai tren o dia");
@@ -157,7 +158,9 @@ int main() {
 
     std::print(
         "[PASS] Xuat file {} chuan RFC 5545 bang std::format & std::print thanh cong!\n",
-        std::filesystem::absolute(sampleIcsPath).string());
-    std::print("=== TAT CA TEST TASK-16 DA VUOT QUA [100% PASS] ===\n");
+        sampleIcsPath.string());
+    std::error_code ec;
+    std::filesystem::remove(sampleIcsPath, ec);
+    std::print("[DONE] Tat ca test Trajectory & ICS da vuot qua.\n");
     return 0;
 }

@@ -34,7 +34,6 @@ struct SqliteStmtDeleter {
 using SqliteDbPtr = std::unique_ptr<sqlite3, SqliteDbDeleter>;
 using SqliteStmtPtr = std::unique_ptr<sqlite3_stmt, SqliteStmtDeleter>;
 
-// Hàm tiện ích: Cắt bỏ khoảng trắng thừa ở hai đầu chuỗi
 std::string trim(std::string_view s) {
     const auto start = s.find_first_not_of(" \t\n\r");
     if (start == std::string_view::npos) return "";
@@ -42,7 +41,6 @@ std::string trim(std::string_view s) {
     return std::string(s.substr(start, end - start + 1));
 }
 
-// Hàm tiện ích: Tạo mã memory_id tự động dựa trên thời gian thực (mili-giây)
 std::string generateMemoryId() {
     const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()
@@ -136,10 +134,6 @@ CREATE TABLE IF NOT EXISTS memory_embeddings (
 
 } // namespace
 
-// ============================================================================
-// Hiện thực MemoryToolBase
-// ============================================================================
-
 MemoryToolBase::MemoryToolBase(std::filesystem::path dbPath)
     : dbPath_(std::move(dbPath)) {
     (void)initializeDatabase();
@@ -174,10 +168,6 @@ bool MemoryToolBase::hasTable(std::string_view tableName) const {
     sqlite3_bind_text(stmt.get(), 1, tableName.data(), static_cast<int>(tableName.size()), SQLITE_TRANSIENT);
     return sqlite3_step(stmt.get()) == SQLITE_ROW;
 }
-
-// ============================================================================
-// Hiện thực MemorySaveTool ("memory_save")
-// ============================================================================
 
 MemorySaveTool::MemorySaveTool(std::filesystem::path dbPath)
     : MemoryToolBase(std::move(dbPath)) {}
@@ -259,10 +249,6 @@ ToolResult MemorySaveTool::execute(std::string_view input) {
     };
     return {true, resultJson.dump()};
 }
-
-// ============================================================================
-// Hiện thực MemorySearchTool ("memory_search")
-// ============================================================================
 
 MemorySearchTool::MemorySearchTool(std::filesystem::path dbPath)
     : MemoryToolBase(std::move(dbPath)) {}

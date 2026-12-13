@@ -14,10 +14,7 @@
 
 namespace edu_schedule {
 
-// ============================================================================
-// Step: Đại diện cho một bước trong chuỗi suy luận ReAct của Agent
-// (Ghi lại hộp đen: Agent quan sát gì -> nghĩ gì -> gọi tool gì -> kết quả ra sao)
-// ============================================================================
+// Một bước trong chuỗi suy luận ReAct của Agent (action, kết quả, latency, token).
 struct Step {
     int step_id = 0;
     std::string thought;
@@ -40,10 +37,7 @@ struct Step {
     [[nodiscard]] nlohmann::json toJson() const;
 };
 
-// ============================================================================
-// Trajectory: Toàn bộ lịch sử hành trình giải quyết một tác vụ của Agent
-// Tuân thủ chuẩn định dạng Trajectory JSON mô tả trong mục VII.7.1 của đề bài
-// ============================================================================
+// Toàn bộ lịch sử giải quyết một tác vụ của Agent theo chuẩn Trajectory JSON (mục VII.7.1).
 class Trajectory {
 public:
     Trajectory() = default;
@@ -92,10 +86,7 @@ private:
     std::vector<Step> steps_;
 };
 
-// ============================================================================
-// IcsEvent & IcsExporter (TASK-16): Xuất lịch học ra định dạng .ics chuẩn RFC 5545
-// Sử dụng cấu trúc TimeSlot (từ scheduler.h), C++20 std::format và C++23 std::print
-// ============================================================================
+// Cấu trúc sự kiện và bộ xuất lịch học chuẩn RFC 5545 (.ics) bằng std::format & std::print.
 struct IcsEvent {
     std::string uid;
     std::string summary;

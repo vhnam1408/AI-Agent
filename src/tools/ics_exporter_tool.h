@@ -34,6 +34,4 @@ private:
     std::shared_ptr<const ITaskRepository> taskRepository_;
 };
 
-using IcsExporterTool = ICSExporterTool;
-
 } // namespace edu_schedule

@@ -44,7 +44,7 @@ int main() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    std::cout << "=== [TASK-20 Part A] Unit Test: SqliteTaskRepository ===\n";
+    std::cout << "[TEST] SqliteTaskRepository\n";
 
     std::error_code ec;
     const auto dbPath = std::filesystem::temp_directory_path() / "eduschedule_task20_test.db";
@@ -120,6 +120,6 @@ int main() {
 
     std::filesystem::remove(dbPath, ec);
     std::filesystem::remove(sharedDbPath, ec);
-    std::cout << "=== ALL SQLITE TASK REPOSITORY TESTS PASSED! ===\n";
+    std::cout << "[DONE] All SqliteTaskRepository tests passed.\n";
     return 0;
 }

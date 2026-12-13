@@ -226,7 +226,7 @@ void checkBM05Evaluator() {
 int main() {
     checkBM05Evaluator();
     checkCalendarOracle();
-    std::cout << "=== BAT DAU KIEM THU HARNESS CONTRACT ===\n";
+    std::cout << "[TEST] Harness Contract\n";
 
     std::error_code ec;
     const auto outDir = std::filesystem::temp_directory_path() / "eduschedule_harness_contract";
@@ -630,6 +630,6 @@ int main() {
     std::cout << "[PASS] R16 VLMEvaluator kiem chung anh va ky vong trich xuat.\n";
 
     std::filesystem::remove_all(outDir, ec);
-    std::cout << "=== TAT CA TEST HARNESS CONTRACT DA VUOT QUA ===\n";
+    std::cout << "[DONE] Tat ca test Harness Contract da vuot qua.\n";
     return 0;
 }

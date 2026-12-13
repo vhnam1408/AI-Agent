@@ -5,14 +5,15 @@
 #include "harness/harness_runner.h"
 #include "bm05_agent.h"
 #include "client/ollama_client.h"
-#include <optional>
 
+#include <algorithm>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>

@@ -34,7 +34,7 @@ int main() {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    std::cout << "=== [TASK-20 Part B & C] Unit Test: WebSearchTool ===\n";
+    std::cout << "[TEST] WebSearchTool\n";
 
     std::error_code ec;
     const auto searxMockPath = std::filesystem::temp_directory_path() / "eduschedule_task20_searx_mock.json";
@@ -113,6 +113,6 @@ int main() {
 
     std::filesystem::remove(searxMockPath, ec);
     std::filesystem::remove(ddgMockPath, ec);
-    std::cout << "=== ALL WEB SEARCH TOOL TESTS PASSED! ===\n";
+    std::cout << "[DONE] All WebSearchTool tests passed.\n";
     return 0;
 }

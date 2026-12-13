@@ -8,15 +8,7 @@
 
 namespace edu_schedule {
 
-// ============================================================================
-// MemoryToolBase: Lớp cơ sở quản lý kết nối và khởi tạo bảng SQLite (TASK-12)
-// ----------------------------------------------------------------------------
-// QUY ƯỚC BẮT BUỘC (theo tài liệu TASK-04):
-// - Bật PRAGMA foreign_keys = ON trên mỗi kết nối SQLite.
-// - Tự động khởi tạo các bảng chuẩn (courses, tasks, task_dependencies,
-//   memories, memory_embeddings) khi khởi tạo công cụ.
-// - Dùng Prepared Statements (sqlite3_prepare_v2) để chống SQL Injection.
-// ============================================================================
+// Lớp cơ sở quản lý kết nối SQLite, bật PRAGMA foreign_keys = ON và khởi tạo 5 bảng chuẩn.
 class MemoryToolBase {
 public:
     explicit MemoryToolBase(std::filesystem::path dbPath = "eduschedule.db");
@@ -32,14 +24,7 @@ protected:
     std::filesystem::path dbPath_;
 };
 
-// ============================================================================
-// MemorySaveTool: Công cụ lưu ghi chú / ký ức học tập vào SQLite
-// ----------------------------------------------------------------------------
-// Tên đăng ký trong ToolRegistry: "memory_save"
-// Đầu vào (input):
-//   - Văn bản thuần: "Hạn nộp bài tập OOP là ngày 30/10"
-//   - Hoặc JSON: {"content": "...", "memory_id": "...", "source_type": "...", "source_id": "..."}
-// ============================================================================
+// Tool "memory_save": lưu ghi chú học tập (văn bản thuần hoặc JSON) vào SQLite.
 class MemorySaveTool final : public ITool, public MemoryToolBase {
 public:
     explicit MemorySaveTool(std::filesystem::path dbPath = "eduschedule.db");
@@ -49,14 +34,7 @@ public:
     [[nodiscard]] ToolResult execute(std::string_view input) override;
 };
 
-// ============================================================================
-// MemorySearchTool: Công cụ tìm kiếm ký ức học tập từ SQLite theo từ khóa
-// ----------------------------------------------------------------------------
-// Tên đăng ký trong ToolRegistry: "memory_search"
-// Đầu vào (input):
-//   - Từ khóa thuần: "OOP"
-//   - Hoặc JSON: {"query": "OOP", "limit": 5}
-// ============================================================================
+// Tool "memory_search": tìm kiếm ký ức học tập trong SQLite theo từ khóa (chuỗi thuần hoặc JSON).
 class MemorySearchTool final : public ITool, public MemoryToolBase {
 public:
     explicit MemorySearchTool(std::filesystem::path dbPath = "eduschedule.db");
