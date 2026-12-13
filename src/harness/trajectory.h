@@ -33,6 +33,10 @@ struct Step {
     std::string error_message;   // Lỗi khiến Agent dừng ở bước này (nếu có)
     std::string terminal_status; // Trạng thái kết thúc nếu đây là bước cuối
 
+    // Optional checker-side snapshot, captured by the tool runtime, never by the LLM.
+    std::optional<nlohmann::json> checked_schedule;
+    std::optional<nlohmann::json> evidence;
+
     [[nodiscard]] nlohmann::json toJson() const;
 };
 

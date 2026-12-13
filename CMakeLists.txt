@@ -111,8 +111,13 @@ if(SQLite3_FOUND)
         src/models/sqlite_task_repository.cpp
         src/models/Task.cpp
         src/tools/TaskLookupTool.cpp
+        src/tools/ics_exporter_tool.cpp
+        src/harness/trajectory.cpp
     )
     target_compile_definitions(ai_agent PRIVATE EDUSCHEDULE_HAS_SQLITE=1)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_link_libraries(ai_agent PRIVATE stdc++exp)
+    endif()
     if(TARGET SQLite3::SQLite3)
         target_link_libraries(ai_agent PRIVATE SQLite3::SQLite3)
     elseif(TARGET SQLite::SQLite3)
@@ -122,6 +127,7 @@ endif()
 
 if(WIN32)
     target_link_libraries(ai_agent PRIVATE
+        shell32
         ws2_32
         wldap32
         crypt32
@@ -138,8 +144,43 @@ add_custom_command(TARGET ai_agent POST_BUILD
     COMMENT "Generating edu_schedule_poc alias"
 )
 
+# Standalone benchmark CLI, also available with BUILD_TESTING=OFF.
+add_executable(run_eval
+    benchmark/run_eval.cpp
+    src/agent/agent_cli.cpp
+    src/agent/schedule_cli.cpp
+    src/agent/deadline_extractor.cpp
+    src/agent/deadline_confirmation.cpp
+    src/tools/calculator_tool.cpp
+    src/tools/memory_tool.cpp
+    src/tools/ics_exporter_tool.cpp
+    src/harness/trajectory.cpp
+    src/client/ollama_client.cpp
+    src/tools/file_tool.cpp
+    src/models/Task.cpp
+    src/models/TaskRepository.cpp
+)
+if(NOT SQLite3_FOUND)
+    find_package(SQLite3 REQUIRED)
+endif()
+target_link_libraries(run_eval PRIVATE agent_core scheduler_core CURL::libcurl SQLite::SQLite3)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_link_libraries(run_eval PRIVATE stdc++exp)
+endif()
+if(WIN32)
+    target_link_libraries(run_eval PRIVATE ws2_32 wldap32 crypt32)
+endif()
+
 # Kiểm thử Client TASK-01; giữ nguyên cấu hình build của các task đã có.
 include(CTest)
+# Allow the CLI regression to run independently of unrelated test targets.
+if(TARGET SQLite::SQLite3 AND SQLite3_FOUND)
+    add_executable(r19_fixture tests/r19/fixture.cpp src/models/sqlite_task_repository.cpp src/models/Task.cpp)
+    target_link_libraries(r19_fixture PRIVATE agent_core SQLite::SQLite3)
+    if(NOT BUILD_TESTING)
+        set_target_properties(r19_fixture PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    endif()
+endif()
 if(BUILD_TESTING)
     # Nạp target parser/client và đăng ký các test TASK-013 vào CTest của dự án.
     add_subdirectory(tests/task013)
@@ -227,14 +268,6 @@ if(BUILD_TESTING)
     add_test(NAME harness_contract COMMAND harness_contract_test)
 
     # CORE-04A: runner benchmark offline, xuất trajectory và eval_summary.json.
-    add_executable(run_eval
-        benchmark/run_eval.cpp
-        src/harness/trajectory.cpp
-    )
-    target_link_libraries(run_eval PRIVATE agent_core)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-        target_link_libraries(run_eval PRIVATE stdc++exp)
-    endif()
     add_test(NAME run_eval_offline COMMAND run_eval
         --tasks ${CMAKE_CURRENT_SOURCE_DIR}/benchmark/tasks.json
         --output ${CMAKE_BINARY_DIR}/run_eval_output)
@@ -397,6 +430,11 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     add_subdirectory(tests/r06)
     if(Python3_Interpreter_FOUND)
+        if(TARGET r19_fixture)
+            add_test(NAME r19_cli COMMAND ${Python3_EXECUTABLE}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/r19/cli_test.py"
+                $<TARGET_FILE:ai_agent> $<TARGET_FILE:r19_fixture>)
+        endif()
         add_test(NAME r05_cli COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/r05/cli_test.py"
             $<TARGET_FILE:ai_agent> "${CMAKE_BINARY_DIR}/r05-results.json")

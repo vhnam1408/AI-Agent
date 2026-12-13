@@ -9,6 +9,7 @@
 #include "tools/ConflictCheckerTool.h"
 #include "tools/ScheduleSolverTool.h"
 #include "tools/TaskLookupTool.h"
+#include "tools/ics_exporter_tool.h"
 #endif
 #include <charconv>
 #include <chrono>
@@ -55,9 +56,10 @@ struct DomainOptions {
     std::optional<std::filesystem::path> database;
     std::optional<std::filesystem::path> schedule;
     std::optional<std::string> planningEnd;
+    std::optional<std::string> now;
 
     bool requested() const {
-        return database || schedule || planningEnd;
+        return database || schedule || planningEnd || now;
     }
 };
 
@@ -125,8 +127,8 @@ Schedule readCurrentSchedule(const std::filesystem::path& path) {
 }
 
 void registerDomainTools(const DomainOptions& options, std::optional<Scheduler>& scheduler,
-                         ToolRegistry& registry) {
-    const auto now = std::chrono::system_clock::now();
+                         ToolRegistry& registry, const std::filesystem::path& calendar) {
+    const auto now = options.now ? utcTime(*options.now) : std::chrono::system_clock::now();
     const auto planningEnd = utcTime(*options.planningEnd);
     if (planningEnd <= now) {
         throw std::invalid_argument("--planning-end-utc-seconds must be after now.");
@@ -145,15 +147,62 @@ void registerDomainTools(const DomainOptions& options, std::optional<Scheduler>&
     const auto proposalStore = std::make_shared<ScheduleProposalStore>();
 
     registry.setTaskRepository(repo);
+    registry.setAutoSyncResults(false); // Preview must never rewrite the source tasks.
     registry.registerTool(std::make_unique<TaskLookupTool>(repo));
     registry.registerTool(std::make_unique<ScheduleSolverTool>(
         *scheduler, tasks, currentSchedule, now, planningEnd, proposalStore));
     registry.registerTool(std::make_unique<ConflictCheckerTool>(
         *validator, tasks, currentSchedule, Schedule{}, now, proposalStore));
+    registry.registerTool(std::make_unique<ICSExporterTool>(calendar, nullptr, proposalStore, repo));
+    registry.allowTool("ics_exporter");
     registry.allowTool("task_lookup");
     registry.allowTool("schedule_solver");
     registry.allowTool("conflict_checker");
 }
+
+// Restrict the CLI exporter to a checked preview and a caller-controlled directory.
+class DomainAgent final : public AgentLoop {
+    std::filesystem::path calendar_;
+    bool complete_ = false;
+    bool checked_ = false;
+public:
+    DomainAgent(std::shared_ptr<LLMClient> client, int steps, std::filesystem::path calendar)
+        : AgentLoop(std::move(client), steps), calendar_(std::move(calendar)) {}
+
+    ToolResult act(const AgentDecision& decision) override {
+        if (calendar_.empty()) return AgentLoop::act(decision);
+        const auto& call = std::get<ToolCallAction>(decision);
+        if (call.tool_name == "ics_exporter") {
+            if (!checked_ || !complete_) return {false, "Check a complete proposal before export"};
+            const auto args = Json::parse(call.arguments, nullptr, false);
+            if (args != Json{{"source","proposal"}} &&
+                args != Json{{"source","proposal"},{"output_path","study.ics"}})
+                return {false, "Expected source=proposal and no custom output path"};
+            if (std::filesystem::exists(std::filesystem::symlink_status(calendar_)))
+                return {false, "Refusing to overwrite study.ics"};
+            auto result = AgentLoop::act(ToolCallAction{"ics_exporter", R"({"source":"proposal"})"});
+            if (result.success) {
+                std::ifstream file(calendar_, std::ios::binary);
+                std::string bytes{std::istreambuf_iterator<char>(file), {}};
+                if (file.bad() || bytes.empty()) return {false, "Cannot read exported calendar"};
+                result.evidence_json = Json{{"path",calendar_.string()},{"ics",bytes}}.dump();
+            }
+            return result;
+        }
+        auto result = AgentLoop::act(decision);
+        if (call.tool_name == "schedule_solver") {
+            checked_ = false;
+            complete_ = result.success && Json::parse(result.message).at("status") == "Scheduled";
+        } else if (call.tool_name == "conflict_checker") {
+            checked_ = result.success;
+            if (checked_) {
+                const auto& checker = dynamic_cast<const ConflictCheckerTool&>(*tool_registry_->findTool(call.tool_name));
+                result.checked_schedule_json = ScheduleSolverTool::scheduleJson(checker.checkedSchedule());
+            }
+        }
+        return result;
+    }
+};
 #endif
 
 // Tìm skills/ cạnh source root hoặc cạnh executable, không dựa vào cwd của demo.
@@ -188,6 +237,10 @@ Json step_event_to_json(const StepEvent& event) {
     }
     if (event.tool_result) data["tool_result"] = {
         {"success", event.tool_result->success}, {"message", event.tool_result->message}};
+    if (event.tool_result && !event.tool_result->checked_schedule_json.empty())
+        data["checked_schedule"] = Json::parse(event.tool_result->checked_schedule_json);
+    if (event.tool_result && !event.tool_result->evidence_json.empty())
+        data["evidence"] = Json::parse(event.tool_result->evidence_json);
     if (event.terminal_status) data["terminal_status"] = to_string(*event.terminal_status);
     if (event.model_response) {
         const auto& response = *event.model_response;
@@ -205,26 +258,30 @@ int run_agent_application(int argc, char* argv[]) {
         std::string goal, output = "output/agent_result.json";
         std::filesystem::path skills_directory;
         int max_steps = 8;
+        bool kaggle = false, explicit_url = false;
         DomainOptions domain;
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--help") {
-                std::cout << "ai_agent --agent --model MODEL --goal TEXT [--url URL] "
+                std::cout << "ai_agent --agent --model MODEL --goal TEXT [--url URL | --kaggle] "
                              "[--max-steps 8] [--output output/agent_result.json]\n"
                              "Options: --temperature --max-tokens --timeout-ms --connect-timeout-ms --skills-dir\n"
                              "Domain tools (all three options required, SQLite build): "
-                             "--db PATH --schedule PATH --planning-end-utc-seconds N\n";
+                             "--db PATH --schedule PATH --planning-end-utc-seconds N [--now-utc-seconds N]\n"
+                             "ICS: checked proposal only, study.ics beside --output (no overwrite).\n";
                 return 0;
             }
+            if (option == "--kaggle") { kaggle = true; continue; }
             if (i + 1 == argc) throw std::invalid_argument("Thieu gia tri cho " + option);
             const std::string value = argv[++i];
             if (option == "--model") config.model_name = value;
-            else if (option == "--url") config.base_url = value;
+            else if (option == "--url") { explicit_url = true; config.base_url = value; }
             else if (option == "--goal") goal = value;
             else if (option == "--output") output = value;
             else if (option == "--db") domain.database = std::filesystem::path(value);
             else if (option == "--schedule") domain.schedule = std::filesystem::path(value);
             else if (option == "--planning-end-utc-seconds") domain.planningEnd = value;
+            else if (option == "--now-utc-seconds") domain.now = value;
             else if (option == "--skills-dir") skills_directory = value;
             else if (option == "--max-steps") max_steps = static_cast<int>(positive(value));
             else if (option == "--max-tokens") config.max_tokens = static_cast<int>(positive(value));
@@ -239,6 +296,7 @@ int run_agent_application(int argc, char* argv[]) {
                 config.temperature = static_cast<float>(temperature);
             } else throw std::invalid_argument("Tham so khong hop le: " + option);
         }
+        if (kaggle && explicit_url) throw std::invalid_argument("Cannot combine --kaggle and --url");
         if (config.model_name.find_first_not_of(" \t\r\n") == std::string::npos ||
             goal.find_first_not_of(" \t\r\n") == std::string::npos) {
             throw std::invalid_argument("Can --model va --goal.");
@@ -246,6 +304,7 @@ int run_agent_application(int argc, char* argv[]) {
 #if defined(EDUSCHEDULE_HAS_SQLITE)
         // Registry owns tools borrowing the Scheduler. Destroy Registry first.
         std::optional<Scheduler> scheduler;
+        std::filesystem::path calendar;
 #endif
         ToolRegistry registry;
         if (domain.requested()) {
@@ -254,18 +313,26 @@ int run_agent_application(int argc, char* argv[]) {
                     "Supply --db, --schedule and --planning-end-utc-seconds together.");
             }
 #if defined(EDUSCHEDULE_HAS_SQLITE)
-            registerDomainTools(domain, scheduler, registry);
+            calendar = std::filesystem::path(output).parent_path() / "study.ics";
+            if (std::filesystem::path(output).filename() == "study.ics")
+                throw std::invalid_argument("Use a separate JSON output path");
+            registerDomainTools(domain, scheduler, registry, calendar);
 #else
             throw std::runtime_error("Domain tools require a build with SQLite3.");
 #endif
         }
         CurlGlobalGuard guard;
         auto client = std::make_shared<OllamaClient>(config);
+        if (kaggle) client->use_kaggle_environment();
         registry.registerTool(std::make_unique<JsonCalculator>());
         registry.allowTool("calculator");
         const SkillLoader skills(skills_directory.empty()
             ? find_skills_directory(argv[0]) : skills_directory);
+#if defined(EDUSCHEDULE_HAS_SQLITE)
+        DomainAgent agent(client, max_steps, calendar);
+#else
         AgentLoop agent(client, max_steps);
+#endif
         agent.setStrictJsonProtocol(true);
         agent.setToolRegistry(registry);
         agent.setSkillLoader(skills); // skills sống đến sau khi agent bị hủy.

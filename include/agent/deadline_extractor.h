@@ -97,7 +97,8 @@ public:
     }
 
     // Gửi text/ảnh qua LLMClient, parse JSON dữ liệu, kiểm tra bằng chứng và chuẩn hóa ngày.
-    [[nodiscard]] DeadlineExtractionResult extract(const ExtractionRequest& request);
+    [[nodiscard]] DeadlineExtractionResult extract(const ExtractionRequest& request,
+                                                   std::string_view layout_instructions = {});
 
     // Parse dữ liệu đã có để replay/kiểm thử độc lập; không nhận tool-call envelope.
     [[nodiscard]] static DeadlineExtractionResult parse_response(std::string_view content,

@@ -95,6 +95,7 @@ Schedule read_schedule(const Json& data) {
 
 // TASK-017 chỉ trả một event_time, không có end/recurrence. Khoảng giờ phải do
 // người dùng cung cấp, gắn với item trong snapshot; không biến class thành deadline.
+} // namespace
 Json merge_fixed_events(const DeadlineExtraction& extraction, const Json& request,
                        Json& schedule) {
     const auto details = request.value("fixed_event_details", Json::array());
@@ -161,6 +162,7 @@ Json merge_fixed_events(const DeadlineExtraction& extraction, const Json& reques
     return questions;
 }
 
+namespace {
 DeadlineConfirmationAnswer read_answer(const Json& data) {
     DeadlineConfirmationAnswer answer;
     answer.source_id = data.at("source_id").get<std::string>();
@@ -225,15 +227,16 @@ int run_schedule_application(int argc, char* argv[]) {
         result["thinking_requested"] = false;
         std::string request_file, resume_file, answers_file, vision_model;
         auto skills_directory = skills_path(argv[0]);
-        bool cancel = false;
+        bool cancel = false, kaggle = false, explicit_url = false;
         for (int i = 2; i < argc; ++i) {
             const std::string option = argv[i];
             if (option == "--help") {
                 std::cout << "ai_agent --schedule --model MODEL (--request FILE | --resume RESULT) "
-                    "[--answers FILE] [--cancel] [--vision-model MODEL] [--url URL] [--output FILE] [--skills-dir DIR]\n";
+                    "[--answers FILE] [--cancel] [--vision-model MODEL] [--url URL | --kaggle] [--output FILE] [--skills-dir DIR]\n";
                 return 0;
             }
             if (option == "--cancel") { cancel = true; continue; }
+            if (option == "--kaggle") { kaggle = true; continue; }
             if (i + 1 == argc) throw std::invalid_argument("Thieu gia tri cho " + option);
             const std::string value = argv[++i];
             if (option == "--request") request_file = value;
@@ -241,11 +244,12 @@ int run_schedule_application(int argc, char* argv[]) {
             else if (option == "--answers") answers_file = value;
             else if (option == "--model") config.model_name = value;
             else if (option == "--vision-model") vision_model = value;
-            else if (option == "--url") config.base_url = value;
+            else if (option == "--url") { explicit_url = true; config.base_url = value; }
             else if (option == "--output") output = value;
             else if (option == "--skills-dir") skills_directory = value;
             else throw std::invalid_argument("Tham so khong hop le: " + option);
         }
+        if (kaggle && explicit_url) throw std::invalid_argument("Cannot combine --kaggle and --url");
         if (config.model_name.empty() || request_file.empty() == resume_file.empty())
             throw std::invalid_argument("Can --model va dung mot trong --request/--resume");
         for (const auto& input : {request_file, resume_file, answers_file}) {
@@ -284,6 +288,7 @@ int run_schedule_application(int argc, char* argv[]) {
             if (!input.source.base64_images.empty() && !vision_model.empty()) extraction_config.model_name = vision_model;
             result["extraction_model_requested"] = extraction_config.model_name;
             OllamaClient client(extraction_config);
+            if (kaggle) client.use_kaggle_environment();
             DeadlineExtractor extractor(client);
             auto extracted = extractor.extract(input);
             if (!extracted) {
@@ -414,6 +419,7 @@ int run_schedule_application(int argc, char* argv[]) {
         registry.allowTool("schedule_solver"); registry.allowTool("conflict_checker");
         for (const auto& name : request.value("deny_tools", std::vector<std::string>{})) registry.denyTool(name);
         auto client = std::make_shared<OllamaClient>(config);
+        if (kaggle) client->use_kaggle_environment();
         const SkillLoader skills(skills_directory);
         AgentLoop agent(client, 6); agent.setToolRegistry(registry); agent.setSkillLoader(skills);
         agent.setStrictJsonProtocol(true);

@@ -2,6 +2,7 @@
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <limits>
+#include <stdexcept>
 #include <unordered_set>
 #include <utility>
 
@@ -135,6 +136,18 @@ bool has_call_marker(const Json& value) {
     return false;
 }
 } // namespace
+
+nlohmann::json parse_json_object(std::string_view content) {
+    if (content.size() > kMaxBytes) throw std::invalid_argument("JSON object exceeds 4 MiB");
+    const auto text = unwrap(content);
+    auto value = read_json(text);
+    if (!value.is_object()) {
+        const auto kind = text.empty() ? "empty" : text.front() == '{' ? "malformed or duplicate keys"
+                        : text.front() == '[' ? "array" : "non-object or prose";
+        throw std::invalid_argument(std::string("Expected one JSON object: ") + kind);
+    }
+    return value;
+}
 
 // Chuyển content JSON sang danh sách calls, giữ nguyên content và từ chối quyết định rỗng.
 ParseResult parse_tool_content(std::string_view content, std::span<const std::string> known_tools) {

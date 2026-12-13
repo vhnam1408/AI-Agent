@@ -12,6 +12,9 @@ namespace edu_schedule {
 struct ToolResult {
     bool success = false;
     std::string message;
+    // Optional runtime evidence for the harness, separate from the LLM observation.
+    std::string checked_schedule_json{};
+    std::string evidence_json{};
 };
 
 class ITool {

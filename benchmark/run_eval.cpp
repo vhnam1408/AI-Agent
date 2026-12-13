@@ -3,12 +3,16 @@
 #include "agent/ToolRegistry.h"
 #include "agent/agent_loop.h"
 #include "harness/harness_runner.h"
+#include "bm05_agent.h"
+#include "client/ollama_client.h"
+#include <optional>
 
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -26,10 +30,15 @@ constexpr int kExitInputError = 1;
 constexpr int kExitTaskFailed = 2;
 constexpr int kExitWriteError = 3;
 
+bool isR15(const std::string& id) {
+    return id == "BM-05" || id == "BM-06" || id == "BM-07" || id == "BM-08";
+}
+
 struct CliOptions {
     std::filesystem::path tasksPath = "benchmark/tasks.json";
     std::filesystem::path outputDir = "output/benchmark";
     std::string mode = "offline";
+    std::string taskId;
     std::string model = "fake-offline";
     std::string url = "http://localhost:11434";
     bool showHelp = false;
@@ -97,6 +106,35 @@ struct LoadedTask {
     std::vector<std::string> fakeScript;
 };
 
+const auto repoRoot = std::filesystem::absolute(__FILE__).parent_path().parent_path();
+
+std::unique_ptr<IEvaluator> makeEvaluator(const std::string& type) {
+    if (type == "keyword") return std::make_unique<KeywordEvaluator>();
+    if (type == "functional") {
+        // Fixtures belong to the source tree, even for a task file in a temporary directory.
+        return std::make_unique<FunctionalEvaluator>(repoRoot);
+    }
+    if (type == "vlm")
+        throw std::invalid_argument("Unsupported eval_type 'vlm': visual evidence is not verified");
+    throw std::invalid_argument("Invalid eval_type: " + type);
+}
+
+// HarnessRunner owns one evaluator for the batch. Select the strategy for each task.
+class BatchEvaluator final : public IEvaluator {
+    std::unordered_map<std::string, std::unique_ptr<IEvaluator>> byType_;
+public:
+    explicit BatchEvaluator(const std::vector<LoadedTask>& entries) {
+        for (const auto& entry : entries) {
+            const auto& type = entry.task.eval_type;
+            if (!byType_.contains(type)) byType_.emplace(type, makeEvaluator(type));
+        }
+    }
+    std::string_view name() const noexcept override { return "BatchEvaluator"; }
+    EvaluationResult evaluate(const Trajectory& trace, const BenchmarkTask& task) const override {
+        return byType_.at(task.eval_type)->evaluate(trace, task);
+    }
+};
+
 std::string requireString(const Json& item, const char* key, const std::string& where) {
     if (!item.contains(key) || !item[key].is_string() || item[key].get<std::string>().empty()) {
         throw std::runtime_error(where + ": thieu hoac rong truong '" + key + "'");
@@ -116,7 +154,6 @@ std::vector<LoadedTask> loadTasks(const std::filesystem::path& path) {
         throw std::runtime_error("tasks.json phai la object co mang 'tasks'");
     }
 
-    static const std::set<std::string> kEvalTypes{"keyword", "functional", "vlm"};
     static const std::set<std::string> kDifficulties{"easy", "medium", "hard"};
 
     std::vector<LoadedTask> loaded;
@@ -138,9 +175,6 @@ std::vector<LoadedTask> loadTasks(const std::filesystem::path& path) {
             throw std::runtime_error(where + ": difficulty khong hop le: " + task.difficulty);
         }
         task.eval_type = requireString(item, "eval_type", where);
-        if (!kEvalTypes.contains(task.eval_type)) {
-            throw std::runtime_error(where + ": eval_type khong hop le: " + task.eval_type);
-        }
         task.eval_script = item.value("eval_script", "");
 
         if (!item.contains("max_steps") || !item["max_steps"].is_number_integer() ||
@@ -217,6 +251,7 @@ CliOptions parseArgs(int argc, char* argv[]) {
         if (i + 1 >= argc) throw std::invalid_argument("Thieu gia tri cho " + option);
         const std::string value = argv[++i];
         if (option == "--tasks") opts.tasksPath = value;
+        else if (option == "--task") opts.taskId = value;
         else if (option == "--output") opts.outputDir = value;
         else if (option == "--mode") opts.mode = value;
         else if (option == "--model") opts.model = value;
@@ -233,8 +268,9 @@ CliOptions parseArgs(int argc, char* argv[]) {
 
 void printUsage() {
     std::cout << "run_eval [--tasks benchmark/tasks.json] [--output output/benchmark]\n"
-                 "         [--mode offline|ollama] [--model fake-offline]\n"
+                 "         [--task ID] [--mode offline|ollama] [--model NAME (required for ollama)]\n"
                  "         [--url http://localhost:11434] [--help]\n"
+                 "Kaggle: set EDUSCHEDULE_API_BASE_URL (instead of --url) and EDUSCHEDULE_API_PASSWORD.\n"
                  "Chay danh sach benchmark va xuat trajectory_<id>.json + eval_summary.json.\n"
                  "Exit code: 0 dat het, 1 loi dau vao/che do chua ho tro, 2 co ca truot, 3 loi ghi file.\n";
 }
@@ -249,25 +285,35 @@ int main(int argc, char* argv[]) {
             return kExitOk;
         }
 
-        if (opts.mode == "ollama") {
-            std::cerr << "Loi run_eval: che do --mode ollama (model=" << opts.model
-                      << ", url=" << opts.url
-                      << ") chua duoc kich hoat vi chua co bo ToolRegistry tool that dung chung.\n";
-            return kExitInputError;
+        auto loaded = loadTasks(opts.tasksPath);
+        if (!opts.taskId.empty()) {
+            std::erase_if(loaded, [&](const LoadedTask& e) { return e.task.id != opts.taskId; });
+            if (loaded.empty()) throw std::invalid_argument("Unknown task: " + opts.taskId);
         }
-
-        const auto loaded = loadTasks(opts.tasksPath);
+        const auto evaluator = std::make_shared<BatchEvaluator>(loaded);
+        const bool live = opts.mode == "ollama";
+        const char* remote = live ? std::getenv("EDUSCHEDULE_API_BASE_URL") : nullptr;
+        const char* password = remote ? std::getenv("EDUSCHEDULE_API_PASSWORD") : nullptr;
+        std::optional<CurlGlobalGuard> curl;
+        if (live) {
+            if (loaded.empty() || !std::ranges::all_of(loaded, [](const auto& e){return isR15(e.task.id);}))
+                throw std::invalid_argument("Ollama supports only R15 (BM-05 to BM-08)");
+            if (opts.model == "fake-offline") throw std::invalid_argument("Ollama requires --model");
+            if (remote && (!std::string_view(remote).starts_with("https://") ||
+                           !password || !*password ||
+                           (opts.url != "http://localhost:11434" && opts.url != remote)))
+                throw std::invalid_argument("Check EDUSCHEDULE_API_BASE_URL (HTTPS), --url and EDUSCHEDULE_API_PASSWORD");
+            curl.emplace();
+        }
         std::vector<BenchmarkTask> tasks;
         std::unordered_map<std::string, std::vector<std::string>> scripts;
         for (const auto& entry : loaded) {
-            if (entry.fakeScript.empty()) {
+            if (isR15(entry.task.id) && entry.task.eval_type != "functional")
+                throw std::invalid_argument("R15 requires functional evaluation");
+            if (!live && entry.fakeScript.empty()) {
                 throw std::runtime_error("Task " + entry.task.id + " thieu fake_script cho che do offline");
             }
-            if (entry.task.eval_type != "keyword") {
-                std::cerr << "Luu y: task " << entry.task.id << " co eval_type '" << entry.task.eval_type
-                          << "' nhung runner offline dung KeywordEvaluator.\n";
-            }
-            scripts[entry.task.id] = entry.fakeScript;
+            if (!live) scripts[entry.task.id] = entry.fakeScript;
             tasks.push_back(entry.task);
         }
 
@@ -276,10 +322,31 @@ int main(int argc, char* argv[]) {
             return kExitWriteError;
         }
 
-        HarnessRunner runner(nullptr, std::make_shared<KeywordEvaluator>(), opts.outputDir);
-        const auto factory = [&scripts, &opts](const BenchmarkTask& task) {
-            return std::make_unique<OfflineAgent>(
-                std::make_shared<ScriptedLLM>(scripts.at(task.id), opts.model), task.max_steps);
+        HarnessRunner runner(nullptr, evaluator, opts.outputDir);
+        const auto factory = [&](const BenchmarkTask& task) -> std::unique_ptr<AgentLoop> {
+            std::shared_ptr<LLMClient> client;
+            if (live) {
+                LLMConfig config;
+                config.base_url = remote ? remote : opts.url;
+                config.model_name = opts.model;
+                config.temperature = 0.0f;
+                config.think = false;
+                config.max_tokens = 4096;
+                if (remote) {
+                    config.timeout_ms = 600000;
+                    config.temperature = 0.2f;
+                    config.max_tokens = 1024;
+                }
+                auto ollama = std::make_shared<OllamaClient>(config);
+                if (task.id == "BM-07") ollama->set_json_mode(true);
+                if (remote) ollama->set_basic_auth("eduschedule", password);
+                client = std::move(ollama);
+            } else {
+                client = std::make_shared<ScriptedLLM>(scripts.at(task.id), opts.model);
+            }
+            if (isR15(task.id))
+                return std::make_unique<R15Agent>(client, task.max_steps, repoRoot, task.id, opts.outputDir);
+            return std::make_unique<OfflineAgent>(client, task.max_steps);
         };
 
         const auto onTaskDone = [](std::size_t index, std::size_t total, const BenchmarkResult& r) {

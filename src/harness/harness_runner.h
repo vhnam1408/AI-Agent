@@ -126,10 +126,13 @@ public:
         // Teardown chạy cả khi agent.run() ném exception.
         struct TeardownGuard {
             IEnvironment& environment;
+            explicit TeardownGuard(IEnvironment& env) : environment(env) {}
             ~TeardownGuard() {
                 try { environment.teardown(); } catch (...) {}
             }
         };
+        // Keep artifacts available through evaluation, including on exception paths.
+        std::optional<TeardownGuard> teardown;
 
         const auto startTime = std::chrono::steady_clock::now();
         std::string finalAnswer;
@@ -138,7 +141,7 @@ public:
 
         try {
             environment_->setup();
-            TeardownGuard teardown{*environment_};
+            teardown.emplace(*environment_);
             finalAnswer = agent.run(task.instruction);
             agentSucceeded = agent.lastResult().success();
             result.agent_status = std::string(to_string(agent.lastResult().status));
@@ -169,6 +172,7 @@ public:
         EvaluationResult evalResult = aborted
             ? EvaluationResult{false, 0.0, "Agent bị ngắt bởi exception.", abortReason}
             : evaluator_->evaluate(trajectory, task);
+        teardown.reset();
 
         const auto saveResult =
             trajectory.saveToFile(outputDirectory_ / ("trajectory_" + task.id + ".json"));
@@ -256,6 +260,7 @@ private:
     // Một bước của Agent thành một Step trong Trajectory.
     static Step toStep(const StepEvent& event) {
         Step step;
+        step.tool_success = false; // Only an actual ToolResult can establish success.
         step.step_id = event.step_index;
         step.thought = event.thought;
         step.latency_ms = event.duration_ms;
@@ -270,7 +275,6 @@ private:
                 step.action_type = "tool_call";
                 step.tool_name = call->tool_name;
                 step.tool_args = call->arguments;
-                step.tool_success = false; // Chưa có kết quả tool thì chưa tính là thành công.
             } else if (const auto* answer = std::get_if<FinalAnswerAction>(&*event.decision)) {
                 step.action_type = "final_answer";
                 step.tool_args = answer->answer;
@@ -280,6 +284,12 @@ private:
         if (event.tool_result) {
             step.tool_result = event.tool_result->message;
             step.tool_success = event.tool_result->success;
+            if (!event.tool_result->evidence_json.empty())
+                step.evidence = nlohmann::json::parse(event.tool_result->evidence_json);
+            if (step.tool_name == "conflict_checker" && step.tool_success &&
+                !event.tool_result->checked_schedule_json.empty()) {
+                step.checked_schedule = nlohmann::json::parse(event.tool_result->checked_schedule_json);
+            }
         }
 
         // total_tokens bằng 0 nghĩa là API không trả số liệu, nên để rỗng.

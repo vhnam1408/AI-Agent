@@ -1,6 +1,7 @@
 #include "client/ollama_client.h"
 
 #include <cctype>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -107,7 +108,39 @@ OllamaClient::OllamaClient(LLMConfig config)
 
 void OllamaClient::set_config(const LLMConfig& config)
 {
+    auth_user_.clear();
+    auth_password_.clear();
+    json_mode_ = false;
     m_config = config;
+}
+
+void OllamaClient::use_kaggle_environment()
+{
+    const char* url = std::getenv("EDUSCHEDULE_API_BASE_URL");
+    const char* password = std::getenv("EDUSCHEDULE_API_PASSWORD");
+    if (!url || !*url || !password || !*password)
+        throw std::invalid_argument("--kaggle requires EDUSCHEDULE_API_BASE_URL and EDUSCHEDULE_API_PASSWORD");
+    std::string base(url);
+    if (base.ends_with('/')) base.pop_back();
+    constexpr std::string_view scheme = "https://";
+    if (!base.starts_with(scheme) || base.size() == scheme.size() ||
+        base.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-",
+                               scheme.size()) != std::string::npos)
+        throw std::invalid_argument("--kaggle requires an HTTPS origin without credentials or path");
+    m_config.base_url = base;
+    m_config.think = false;
+    m_config.follow_redirect = false;
+    set_basic_auth("eduschedule", password);
+}
+
+void OllamaClient::set_basic_auth(std::string username, std::string password)
+{
+    if (!m_config.base_url.starts_with("https://") || !m_config.verify_ssl ||
+        m_config.base_url.find_first_of("@?#") != std::string::npos ||
+        username.empty() || username.contains(':') || password.empty())
+        throw std::invalid_argument("Basic Auth requires verified HTTPS and valid credentials");
+    auth_user_ = std::move(username);
+    auth_password_ = std::move(password);
 }
 
 const LLMConfig& OllamaClient::get_config() const noexcept
@@ -167,6 +200,7 @@ nlohmann::json OllamaClient::build_payload(
     j["model"]  = m_config.model_name;
     j["stream"] = false; // Chế độ non-streaming → nhận một JSON object duy nhất
     if (m_config.think.has_value()) j["think"] = *m_config.think;
+    if (json_mode_) j["format"] = "json";
 
     // Tùy chọn inference (options block)
     nlohmann::json options;
@@ -258,7 +292,11 @@ OllamaClient::http_post(const std::string& url, const std::string& json_body)
     curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, m_config.verify_ssl ? 2L : 0L);
 
     // Redirect (Ngrok hay trả về 302)
-    if (m_config.follow_redirect) {
+    if (!auth_user_.empty()) {
+        curl_easy_setopt(curl, CURLOPT_HTTPAUTH, CURLAUTH_BASIC);
+        curl_easy_setopt(curl, CURLOPT_USERNAME, auth_user_.c_str());
+        curl_easy_setopt(curl, CURLOPT_PASSWORD, auth_password_.c_str());
+    } else if (m_config.follow_redirect) {
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
         curl_easy_setopt(curl, CURLOPT_MAXREDIRS,      5L);
     }
@@ -302,6 +340,11 @@ LLMResult OllamaClient::parse_ollama_response(
     }
 
     if (result.status_code != 200) {
+        if (!auth_user_.empty()) {
+            std::string reason = "HTTP " + std::to_string(result.status_code);
+            if (result.body.contains("ERR_NGROK_3200")) reason += " ERR_NGROK_3200 (tunnel offline)";
+            return make_error(LLMErrorType::HttpError, reason, static_cast<int>(result.status_code), latency_ms);
+        }
         std::string err_detail;
         const auto err_json = nlohmann::json::parse(result.body, nullptr, false);
         if (err_json.is_object() && err_json.contains("error") && err_json["error"].is_string()) {
@@ -321,7 +364,7 @@ LLMResult OllamaClient::parse_ollama_response(
     const auto j = nlohmann::json::parse(result.body, nullptr, false);
 
     if (j.is_discarded()) {
-        const std::string preview = result.body.substr(0, 256);
+        const std::string preview = auth_user_.empty() ? result.body.substr(0, 256) : "[redacted]";
         return make_error(LLMErrorType::MalformedJson,
                           "Failed to parse Ollama JSON response. Preview: " + preview,
                           static_cast<int>(result.status_code), latency_ms);
@@ -368,6 +411,9 @@ LLMResult OllamaClient::parse_ollama_response(
         return resp;
     } catch (const nlohmann::json::exception& e) {
         // JSON hợp lệ nhưng schema không đúng — trường hợp Ollama version cũ
+        if (!auth_user_.empty())
+            return make_error(LLMErrorType::MalformedJson, "Unexpected Ollama schema",
+                              static_cast<int>(result.status_code), latency_ms);
         return make_error(
             LLMErrorType::MalformedJson,
             std::string("Unexpected Ollama schema — ") + e.what() +

@@ -71,7 +71,7 @@ def main() -> int:
             traj_data = json.loads(traj_path.read_text(encoding="utf-8"))
             check(traj_data["task_id"] == item["task_id"], "Sai task_id trong file trajectory")
 
-        # 3. Loi dau vao & --mode ollama chua co registry tool that -> exit 1
+        # 3. Only BM-05 supports live tools.
         res = run_cli(exe, ["--unknown-flag", "1"])
         check(res.returncode == 1, f"Co khong hop le phai tra exit 1, nhan {res.returncode}")
 
@@ -80,10 +80,106 @@ def main() -> int:
 
         res = run_cli(
             exe,
-            ["--mode", "ollama", "--model", "qwen3:8b", "--url", "http://localhost:11434"],
+            ["--tasks", str(tasks_json), "--mode", "ollama", "--model", "qwen3:8b"],
         )
         check(res.returncode == 1, f"--mode ollama phai tra exit 1, nhan {res.returncode}")
-        check("ToolRegistry" in res.stderr, "Thong bao --mode ollama phai neu ro chua co ToolRegistry dung chung")
+        check("BM-05" in res.stderr, "Live mode must reject the fake lookup batch")
+
+        r15 = Path(__file__).resolve().parents[1] / "benchmark/fixtures/r15.json"
+        bm_out = tmp_dir / "bm05"
+        res = run_cli(exe, ["--tasks", str(r15), "--task", "BM-05", "--output", str(bm_out)])
+        check(res.returncode == 0 and "[1/1] [PASS] BM-05" in res.stdout, res.stdout + res.stderr)
+        steps = json.loads((bm_out / "trajectory_BM-05.json").read_text(encoding="utf-8"))["steps"]
+        check(len(steps) == 4 and [s["action"]["tool"] for s in steps[:3]] ==
+              ["read_file", "schedule_solver", "conflict_checker"], "Wrong BM-05 tools")
+        check(steps[2]["checked_schedule"] == json.loads(steps[1]["tool_result"])["proposed_schedule"]
+              and "checked_schedule" not in steps[1], "Missing checker-side evidence")
+
+        batch = tmp_dir / "r15"
+        res = run_cli(exe, ["--tasks", str(r15), "--output", str(batch)])
+        check(res.returncode == 0 and "Passed 4/4" in res.stdout, res.stdout + res.stderr)
+        calendar, = batch.glob("BM-06-*/study.ics")
+        trace = json.loads((batch / "trajectory_BM-06.json").read_text(encoding="utf-8"))
+        check(calendar.read_bytes() == trace["steps"][1]["evidence"]["ics"].encode(), "Wrong artifact")
+        exported = trace["steps"][1]
+        check(exported["tool_result"].endswith(" to study.ics") and
+              exported["evidence"]["export_message"].endswith(str(calendar)),
+              "Workspace path leaked or exporter evidence lost")
+        check(trace["steps"][-1]["tool_success"] is False, "Final answer was counted as a successful tool")
+        check(not list(batch.rglob("memory.db")), "Leaked memory database")
+
+        def replay(task_id, change, before_tools=False, *, raw=False, passes=False, exported=False):
+            task = next(t for t in json.loads(r15.read_text(encoding="utf-8"))["tasks"] if t["id"] == task_id)
+            script = task["fake_script"] if raw else list(map(json.loads, task["fake_script"]))
+            change(script)
+            task["fake_script"] = script if raw else list(map(json.dumps, script))
+            case = tmp_dir / "replay.json"
+            case.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+            target = Path(tempfile.mkdtemp(dir=tmp_dir))
+            result = run_cli(exe, ["--tasks", str(case), "--output", str(target)])
+            check(result.returncode == (0 if passes else 2), f"Unexpected result: {task_id} {result.stdout} {result.stderr}")
+            trace = json.loads((target / f"trajectory_{task_id}.json").read_text(encoding="utf-8"))
+            if before_tools:
+                check(not trace["steps"], "Tools executed before verification")
+                if task_id == "BM-08":
+                    proof = json.loads((target / "vision_BM-08.json").read_text(encoding="utf-8"))
+                    check("extraction_error" in proof or ("questions" in proof and "items" in proof["extraction"]),
+                          "Missing pre-tool Vision evidence")
+                    check("raw_model_content" not in proof and "source" not in proof, "Unexpected raw Vision payload")
+            if task_id == "BM-06":
+                check(len(list(target.rglob("*.ics"))) == int(exported), "Unexpected export count")
+            return trace
+
+        reject = replay
+        def fenced(script):
+            script[0] = "```json\r\n" + script[0] + "\r\n```"
+
+        for task_id in ("BM-07", "BM-08"):
+            replay(task_id, fenced, raw=True, passes=True)
+            reject(task_id, lambda s: s.__setitem__(0, "Explanation:\n" + s[0]), task_id == "BM-08", raw=True)
+        for bad in ("plain text", "[]", '{"tool_name":"memory_search","arguments":{"query":"CS202-UML","limit":1,"limit":1}}'):
+            failed = reject("BM-07", lambda s: s.__setitem__(0, bad), raw=True)
+            step, = failed["steps"]
+            check(step["terminal_status"] == "invalid_decision" and not step["action"]["tool"]
+                  and step["tool_success"] is False, "Invalid decision counted as a tool")
+        reject("BM-06", lambda s: s[-1].update(final_answer='{"file":"other/study.ics","events":2}'), exported=True)
+        reject("BM-06", lambda s: s[-1].update(final_answer='{"file":"study.ics","events":1}'), exported=True)
+        reject("BM-07", lambda s: s[0].update(extra=True))
+        reject("BM-07", lambda s: s[0]["arguments"].update(limit=True))
+        reject("BM-07", lambda s: s[1]["arguments"].update(expression=123))
+        reject("BM-07", lambda s: s[-1].update(final_answer='{"memory_id":"uml-02","compensation_factor":1.25,"adjusted_minutes":"113"}'))
+        replay("BM-08", lambda s: s[0]["items"].reverse(), passes=True)
+        reject("BM-08", lambda s: s[0]["items"].pop(0), True)
+        reject("BM-08", lambda s: s[0]["items"][1].update(kind="other"), True)
+        reject("BM-08", lambda s: s[0]["items"][1].update(date_text="10/12/2026 09:00"), True)
+        reject("BM-08", lambda s: s[0]["items"][1].update(location=203), True)
+        reject("BM-08", lambda s: s[0].update(extra=True), True)
+
+        reject("BM-06", lambda s: s.insert(0, s.pop(1)))
+        reject("BM-06", lambda s: s[1]["arguments"].update(events=[]))
+        reject("BM-07", lambda s: s[0]["arguments"].update(query="missing"))
+        reject("BM-07", lambda s: s[1]["arguments"].update(expression="compensation_factor(100,90)"))
+        reject("BM-07", lambda s: s[2]["arguments"].update(expression="113"))
+        reject("BM-08", lambda s: s[0]["items"][1].update(location="E204"), True)
+        reject("BM-08", lambda s: s[0]["items"][1].update(evidence="OOP E203"), True)
+        reject("BM-08", lambda s: s[0]["items"][1].update(evidence="10/12/2026 09:00 08:00 OOP E203"), True)
+        reject("BM-08", lambda s: s[0]["items"][0].update(date_text=None), True)
+        reject("BM-08", lambda s: s.insert(1, s.pop(2)))
+
+        # Failed reread invalidates the last successful preview.
+        task = next(t for t in json.loads(r15.read_text(encoding="utf-8"))["tasks"] if t["id"] == "BM-05")
+        script = task["fake_script"]
+        script.insert(2, '{"tool_name":"read_file","arguments":{"path":"wrong.json"}}')
+        task["max_steps"] = len(script)
+        stale = tmp_dir / "stale.json"
+        stale.write_text(json.dumps({"tasks": [task]}), encoding="utf-8")
+        stale_out = tmp_dir / "stale"
+        res = run_cli(exe, ["--tasks", str(stale), "--output", str(stale_out)])
+        steps = json.loads((stale_out / "trajectory_BM-05.json").read_text(encoding="utf-8"))["steps"]
+        check(res.returncode == 2 and [s["tool_success"] for s in steps[:3]] == [True, True, False]
+              and "Unknown tool: conflict_checker" in steps[3]["error_message"]
+              and "checked_schedule" not in steps[3],
+              "Checker reused a stale proposal")
 
         bad_tasks = tmp_dir / "bad_tasks.json"
         bad_tasks.write_text(
@@ -134,6 +230,32 @@ def main() -> int:
         res = run_cli(exe, ["--tasks", str(tasks_json), "--output", str(blocker)])
         check(res.returncode == 3, f"Loi ghi output phai tra exit 3, nhan {res.returncode}: {res.stderr}")
         check("blocked_output" in res.stderr, "Thong bao loi ghi file phai chua duong dan output")
+
+        # Mixed batch: a keyword match cannot rescue a failed Agent or replace a functional oracle.
+        sample = json.loads(tasks_json.read_text(encoding="utf-8"))["tasks"][0]
+        functional = dict(sample, id="BM-05", eval_type="functional",
+                          expected_keywords=[], fake_script=['{"final_answer":"Done"}'])
+        failed = dict(sample, id="LLM-ERROR", expected_keywords=["fake_script"],
+                      fake_script=['{"tool_name":"lookup","arguments":{"id":"T2"}}'])
+        unknown = dict(functional, id="NO-ORACLE", eval_script="exit 1")
+        mixed = tmp_dir / "mixed.json"
+        out = tmp_dir / "mixed"
+        mixed.write_text(json.dumps({"tasks": [functional, sample, failed, unknown]}), encoding="utf-8")
+        res = run_cli(exe, ["--tasks", str(mixed), "--output", str(out)])
+        check(res.returncode == 2, f"Mixed batch: {res.stdout} {res.stderr}")
+        rows = json.loads((out / "eval_summary.json").read_text(encoding="utf-8"))["results"]
+        check([r["passed"] for r in rows] == [False, True, False, False], "Wrong evaluator dispatch")
+        check("three calls" in rows[0]["failure_reason"], "BM-05 must run its oracle")
+        check(rows[2]["status"] == "llm_error" and rows[2]["score"] == 0
+              and "fake_script" in rows[2]["failure_reason"], "Error text matched a keyword")
+        check("No functional oracle" in rows[3]["failure_reason"], "Unsupported functional task passed")
+        for kind in ("vlm", "invalid"):
+            mixed.write_text(json.dumps({"tasks": [sample, dict(functional, eval_type=kind)]}),
+                             encoding="utf-8")
+            target = tmp_dir / kind
+            res = run_cli(exe, ["--tasks", str(mixed), "--output", str(target)])
+            check(res.returncode == 1 and kind in res.stderr and not target.exists(),
+                  f"Expected rejection before running batch: {kind} {res.stderr}")
 
     print("[PASS] Tat ca ca kiem thu CLI run_eval (exit 0/1/2/3) da vuot qua.")
     return 0

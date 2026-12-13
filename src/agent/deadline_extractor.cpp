@@ -898,7 +898,8 @@ ExtractedWorkItem DeadlineExtractor::validate_date_time(const ExtractedLocalDate
 }
 
 // Gọi interface Client; parse và kiểm dữ liệu được tách sang parse_response.
-DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& request) {
+DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& request,
+                                                    std::string_view layout_instructions) {
     if (auto error = find_request_error(request)) {
         return std::unexpected(make_extraction_error(ExtractionErrorCode::InvalidInput, *error));
     }
@@ -910,8 +911,10 @@ DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& req
             "\nExplicit caller context year: " + std::to_string(*request.reference_year) +
             " (do not insert it into source quotations).";
     }
+    auto instructions = system_prompt();
+    if (!layout_instructions.empty()) instructions.append("\n").append(layout_instructions);
     const std::vector<ChatMessage> messages{
-        ChatMessage::system(system_prompt()),
+        ChatMessage::system(std::move(instructions)),
         ChatMessage::user_with_images(user_prompt, request.source.base64_images)};
     auto response = client_.chat(messages);
     if (!response) {

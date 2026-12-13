@@ -22,6 +22,7 @@ public:
     [[nodiscard]] std::string_view name() const noexcept override;
     [[nodiscard]] std::string_view description() const noexcept override;
     ToolResult execute(std::string_view input) override;
+    [[nodiscard]] static std::string scheduleJson(const Schedule& schedule);
 
 private:
     // Scheduler phải sống lâu hơn Tool; dữ liệu task và lịch được Tool sở hữu.

@@ -90,9 +90,142 @@ Json readJson(const std::filesystem::path& path) {
     return Json::parse(in);
 }
 
+void checkCalendarOracle() {
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path();
+    const auto sessions = readJson(root/"tests/fixtures/core03/valid.json").at("proposed_schedule").at("study_sessions");
+    const auto summaries = readJson(root/"benchmark/fixtures/expected.json").at("cases").at("BM-06")
+                              .at("expected").at("summary_by_task");
+    std::vector<IcsEvent> events;
+    for (const auto& row : sessions) {
+        const auto id = row.at("task_id").get<std::string>();
+        events.push_back({id, summaries.at(id), "", {
+            TimePoint{std::chrono::seconds{row.at("start_utc_seconds").get<long long>()}},
+            TimePoint{std::chrono::seconds{row.at("end_utc_seconds").get<long long>()}}}});
+    }
+    std::ranges::reverse(events);
+    auto valid = IcsExporter::toIcsString(events);
+    r15::calendar(valid, sessions, summaries);
+    auto reject = [&](std::string bytes) {
+        try { r15::calendar(bytes, sessions, summaries); }
+        catch (const std::exception&) { return; }
+        check(false, "BM-06 accepted invalid calendar");
+    };
+    reject("");
+    reject(std::string(valid).erase(valid.find('\r'), 1));
+    reject(std::string(valid).erase(valid.find('Z', valid.find("DTSTART:")), 1));
+    reject(std::string(valid).replace(valid.find("DTEND:")+6, 8, "20301201"));
+    events.at(1).uid = events.at(0).uid;
+    reject(IcsExporter::toIcsString(events));
+    events.pop_back();
+    reject(IcsExporter::toIcsString(events));
+    std::cout << "[PASS] BM-06 reversed events and six invalid calendars.\n";
+}
+
+void checkBM05Evaluator() {
+    const auto root = std::filesystem::path(__FILE__).parent_path().parent_path();
+    const auto fixtures = root / "tests/fixtures/core03";
+    const auto input = readJson(fixtures / "valid_request.json");
+    const auto proposal = readJson(fixtures / "valid.json");
+    const auto spec = readJson(root / "benchmark/fixtures/r15.json").at("tasks").at(0);
+    BenchmarkTask task;
+    task.id = spec.at("id");
+    task.eval_type = spec.at("eval_type");
+    task.max_steps = spec.at("max_steps");
+    const FunctionalEvaluator evaluator(root);
+    std::vector<Step> steps(4);
+    for (int i = 0; i < 4; ++i) {
+        steps[i].step_id = i + 1;
+        steps[i].action_type = i == 3 ? "final_answer" : "tool_call";
+        steps[i].tool_args = "{}";
+    }
+    steps[0].tool_name = "read_file";
+    steps[0].tool_args = R"({"path":"valid_request.json"})";
+    steps[0].tool_result = input.dump();
+    steps[1].tool_name = "schedule_solver";
+    steps[1].tool_result = proposal.dump();
+    steps[2].tool_name = "conflict_checker";
+    steps[2].tool_result = "No schedule conflicts found. Burnout score: 0/100";
+    steps[2].checked_schedule = proposal.at("proposed_schedule");
+    steps[3].terminal_status = "completed";
+    steps[3].tool_args = R"({"status":"Scheduled","order":["A","B"],"planned_minutes":{"A":60,"B":60},"conflicts":false,"committed":false})";
+
+    auto verify = [&](const std::vector<Step>& trace, std::string_view reason, bool completed = true) {
+        Trajectory trajectory(task.id);
+        for (const auto& step : trace) trajectory.addStep(step);
+        trajectory.setSuccess(completed);
+        trajectory.setFinalAnswer(trace.back().tool_args);
+        const auto result = evaluator.evaluate(trajectory, task);
+        check(result.passed == reason.empty() && result.score == (reason.empty() ? 1.0 : 0.0)
+              && (reason.empty() ? result.failure_reason.empty() : result.failure_reason.contains(reason)),
+              "BM-05 expected [" + std::string(reason) + "] got [" + result.failure_reason + "]");
+    };
+    verify(steps, "");
+    verify(steps, "Agent did not complete", false);
+    task.max_steps = 3;
+    verify(steps, "Exceeded max steps");
+    task.max_steps = 4;
+    auto bad = steps;
+    bad.erase(bad.begin() + 2);
+    verify(bad, "three calls");
+    bad = steps;
+    std::swap(bad[0].tool_name, bad[1].tool_name);
+    verify(bad, "read_file");
+    bad = steps;
+    bad[0].tool_result = "{}";
+    verify(bad, "fixture content");
+    bad = steps;
+    bad[1].tool_result = "{";
+    verify(bad, "Solver proposal");
+    bad = steps;
+    bad[1].tool_args = R"({"operation":"recovery_preview"})";
+    verify(bad, "preview command");
+    bad = steps;
+    bad[2].tool_success = false;
+    verify(bad, "conflict_checker");
+    bad = steps;
+    bad[2].checked_schedule.reset();
+    verify(bad, "Missing checker");
+    bad[2].checked_schedule = input.at("current_schedule");
+    verify(bad, "another schedule");
+    bad = steps;
+    auto report = Json::parse(bad.back().tool_args);
+    report["conflicts"] = true;
+    bad.back().tool_args = report.dump();
+    verify(bad, "contradicts");
+
+    auto withProposal = [&](const Json& value, std::string_view reason) {
+        auto trace = steps;
+        trace[1].tool_result = value.dump();
+        trace[2].checked_schedule = value.at("proposed_schedule");
+        verify(trace, reason);
+    };
+    withProposal(readJson(fixtures / "partial.json"), "Scheduled");
+    auto changed = proposal;
+    changed["committed"] = true;
+    withProposal(changed, "flags");
+    changed = proposal;
+    changed["proposed_schedule"]["fixed_events"].clear();
+    withProposal(changed, "Fixed event");
+    changed = proposal;
+    auto& sessions = changed["proposed_schedule"]["study_sessions"];
+    auto part = sessions.at(0);
+    auto midpoint = part.at("start_utc_seconds").get<std::int64_t>() + 1800;
+    sessions[0]["end_utc_seconds"] = midpoint;
+    withProposal(changed, "Incorrect task duration");
+    part["start_utc_seconds"] = midpoint;
+    part["id"] = "A-second";
+    sessions.push_back(part);
+    withProposal(changed, "");
+    sessions[0]["end_utc_seconds"] = 1.5;
+    withProposal(changed, "integer UTC seconds");
+    std::cout << "[PASS] BM-05 constructed trajectories.\n";
+}
+
 } // namespace
 
 int main() {
+    checkBM05Evaluator();
+    checkCalendarOracle();
     std::cout << "=== BAT DAU KIEM THU HARNESS CONTRACT ===\n";
 
     std::error_code ec;
@@ -210,6 +343,30 @@ int main() {
                   .find("think exploded") != std::string::npos, "Trajectory phai ghi loi abort");
     }
     std::cout << "[PASS] Exception tu agent duoc bat, teardown va go hook an toan.\n";
+
+    // Evaluators may inspect artifacts that teardown removes.
+    {
+        struct Probe final : IEvaluator {
+            CountingEnvironment& env;
+            explicit Probe(CountingEnvironment& e) : env(e) {}
+            std::string_view name() const noexcept override { return "Probe"; }
+            EvaluationResult evaluate(const Trajectory& trace, const BenchmarkTask&) const override {
+                check(trace.isSuccess() && env.setups == 1 && env.teardowns == 0,
+                      "Evaluation must run after Agent and before teardown");
+                throw std::runtime_error("evaluator failure");
+            }
+        };
+        auto env = std::make_shared<CountingEnvironment>();
+        HarnessRunner runner(env, std::make_shared<Probe>(*env), outDir / "probe");
+        AgentLoop agent(std::make_shared<FakeLLM>(R"({"final_answer":"done"})", 1), 2);
+        try {
+            runner.runTask(agent, makeTask("probe", {}));
+            check(false, "Expected evaluator exception");
+        } catch (const std::runtime_error& e) {
+            check(std::string_view(e.what()) == "evaluator failure" && env->teardowns == 1,
+                  "Evaluator exception must trigger teardown exactly once");
+        }
+    }
 
     // 8. Batch va eval_summary.json
     {

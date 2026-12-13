@@ -11,6 +11,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 using namespace edu_schedule;
@@ -210,6 +211,27 @@ int main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+    // Console code pages do not change the narrow argv supplied by the Windows CRT.
+    std::string goalUtf8;
+    if (argc > 1 && std::string_view(argv[1]) == "--agent") {
+        int count = 0;
+        auto wide = CommandLineToArgvW(GetCommandLineW(), &count);
+        if (!wide || count != argc) {
+            LocalFree(wide);
+            return 1;
+        }
+        for (int i = 2; i + 1 < argc; ) {
+            if (std::string_view(argv[i]) == "--kaggle") { ++i; continue; }
+            if (std::string_view(argv[i]) != "--goal") { i += 2; continue; }
+            const auto* goal = wide[i + 1];
+            const int size = WideCharToMultiByte(CP_UTF8, 0, goal, -1, nullptr, 0, nullptr, nullptr);
+            goalUtf8.resize(size);
+            WideCharToMultiByte(CP_UTF8, 0, goal, -1, goalUtf8.data(), size, nullptr, nullptr);
+            argv[i + 1] = goalUtf8.data();
+            break;
+        }
+        LocalFree(wide);
+    }
 #endif
     int exit_code = run_application(argc, argv);
 #ifdef _WIN32

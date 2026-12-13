@@ -22,6 +22,8 @@ public:
     [[nodiscard]] std::string_view name() const noexcept override;
     [[nodiscard]] std::string_view description() const noexcept override;
     ToolResult execute(std::string_view input) override;
+    // Read immediately after a successful execute(): the exact input to validateSchedule.
+    [[nodiscard]] const Schedule& checkedSchedule() const noexcept { return proposedSchedule_; }
 
 private:
     [[nodiscard]] int calculateBurnoutScore() const;

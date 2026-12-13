@@ -67,6 +67,10 @@ public:
 
     // Tạo Client với model, URL, timeout và tùy chọn sinh từ config.
     explicit OllamaClient(LLMConfig config);
+    // Credentials stay outside get_config() and are dropped on reconfiguration.
+    void set_basic_auth(std::string username, std::string password);
+    void use_kaggle_environment();
+    void set_json_mode(bool enabled) noexcept { json_mode_ = enabled; }
 
     // Hủy Client; CurlHandle tự giải phóng HTTP handle thông qua deleter.
     ~OllamaClient() override = default;
@@ -94,6 +98,7 @@ public:
     [[nodiscard]] const LLMConfig& get_config() const noexcept override;
 
 private:
+    std::string auth_user_, auth_password_;
 
     // Ghép role, content, ảnh Base64 và tùy chọn model thành payload /api/chat.
     [[nodiscard]] nlohmann::json
@@ -128,6 +133,7 @@ private:
     [[nodiscard]] CurlSlist build_headers() const;
 
     LLMConfig  m_config;  ///< Cấu hình hiện tại
+    bool json_mode_ = false;
 
     CurlHandle m_curl;
 };

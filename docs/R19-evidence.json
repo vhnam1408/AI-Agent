@@ -1,0 +1,532 @@
+{
+  "date": "2026-12-12",
+  "base_head": "e7e9a1d7b9bd6484f99252e0b6a9c57de968a74d",
+  "working_tree": "local changes including untracked tests; HEAD alone is insufficient",
+  "environment": "Windows UCRT64, GCC 15.2.0, CMake 3.31.6 Ninja Debug, Python 3.12.11",
+  "mode": "ai_agent subprocess + scripted Ollama HTTP on loopback. No live inference.",
+  "sha256": {
+    "tests/r19/cli_test.py": "caaf24700a347b5b3dbd2ac7575962a40f5bee3eedde4910f7f18d8f32e7d53f",
+    "tests/r19/fixture.cpp": "5923de87f03ad31df816d635b9ef398b4c3645b1132e440abdb3b357c5961f59",
+    "benchmark/fixtures/expected.json": "3284108b7585be32606abd396b0234ec59d2fad550bd4545cccfaba09737c47f",
+    "src/agent/agent_cli.cpp": "155475241b09b6699f8f498992d3ef251ead65ae5b371f58449c11335970fb04",
+    "src/agent/schedule_cli.cpp": "be64b50d67874fb707b779a65c70ff60b107679e0556ad82878b502a075d036d",
+    "build/bm05/ai_agent.exe": "27070227ed59a103a67a6fd86028297cc66e3629a44cc905970d90c20384da76",
+    "build/bm05/r19_fixture.exe": "91845aa761be56b3e382cd23a98564a52241e7ff0be6e182afbb02e973fb6f39"
+  },
+  "regression": {
+    "core03": [
+      "1/7 Test #1: scheduler_test ...................   Passed    0.11 sec",
+      "2/7 Test #2: constraint_validator_test ........   Passed    0.07 sec",
+      "3/7 Test #3: recovery_test ....................   Passed    0.11 sec",
+      "4/7 Test #4: schedule_solver_tool_test ........   Passed    0.18 sec",
+      "5/7 Test #5: conflict_checker_tool_test .......   Passed    0.12 sec",
+      "6/7 Test #6: core03_demo ......................   Passed    0.20 sec",
+      "7/7 Test #7: core03_agent_integration_test ....   Passed    0.21 sec"
+    ],
+    "r05_http": {
+      "passed": 25,
+      "failed": 0
+    },
+    "r06_http": [
+      {
+        "name": "auto-skills-foreign-cwd",
+        "status": "PASS"
+      },
+      {
+        "name": "no-match",
+        "status": "PASS"
+      },
+      {
+        "name": "explicit-fixture-directory",
+        "status": "PASS"
+      }
+    ],
+    "r06_scripted": {
+      "passed": 31,
+      "failed": 0,
+      "not_run": 1
+    },
+    "r06_skipped": "R06-T18 requires live backend",
+    "r11_scripted": [
+      "[PASS] 1. Phien 1 ghi Task va Memory vao SQLite thanh cong.",
+      "[PASS] 2. Luong E2E SQLite (2 phien) -> Scheduler -> ICS -> Trajectory thanh cong.",
+      "[PASS] 3. Edge cases (thieu proposal, Infeasible, loi ghi file .ics) dat 100%.",
+      "=== TAT CA KIEM THU TICH HOP R11 DA VUOT QUA ==="
+    ],
+    "run_eval_cli": [
+      "[PASS] Tat ca ca kiem thu CLI run_eval (exit 0/1/2/3) da vuot qua."
+    ],
+    "r15_offline": [
+      {
+        "task_id": "BM-05",
+        "passed": true,
+        "steps": 4,
+        "score": 1.0
+      },
+      {
+        "task_id": "BM-06",
+        "passed": true,
+        "steps": 3,
+        "score": 1.0
+      },
+      {
+        "task_id": "BM-07",
+        "passed": true,
+        "steps": 4,
+        "score": 1.0
+      },
+      {
+        "task_id": "BM-08",
+        "passed": true,
+        "steps": 3,
+        "score": 1.0
+      }
+    ]
+  },
+  "r19_log": [
+    "SQLite unchanged, checked preview, 2 VEVENT(s) verified",
+    "R19-01 PASS | exit 0 | 4 steps | Solver -> Checker -> ICS",
+    "R19-02 PASS | exit 3 | needs_confirmation: year | no tools, DB or ICS",
+    "R19-03 PASS | exit 0 | 2 steps | Infeasible / NoValidSchedule, dependency cycle, 0 sessions",
+    "R19-04 PASS | exit 0 | 3 steps | PartiallyScheduled | SHORT: scheduled 60/120 minutes; missing 60 minutes.",
+    "R19-05 PASS | exit 0 | 3 steps | Scheduled | T1 +60 min in 2 sessions, originals preserved"
+  ],
+  "cases": {
+    "R19-01": {
+      "input": "tests/fixtures/core03/valid_request.json",
+      "input_sha256": "246e41543c550129f146f057814044df18bcb55347117b5051b05fd31a73982d",
+      "expected": "benchmark/fixtures/expected.json#/cases/R19-01",
+      "test": "PASS",
+      "exit_verified": 0,
+      "cli_status": "completed",
+      "agent_steps": 4,
+      "tools": [
+        {
+          "name": "schedule_solver",
+          "arguments": {
+            "operation": "preview"
+          },
+          "success": true
+        },
+        {
+          "name": "conflict_checker",
+          "arguments": {},
+          "success": true
+        },
+        {
+          "name": "ics_exporter",
+          "arguments": {
+            "source": "proposal"
+          },
+          "success": true
+        }
+      ],
+      "answer": "Scheduled A before B, 60 minutes each. No conflicts. Exported study.ics, preview only.",
+      "files_at_end": [
+        "result.json",
+        "schedule.json",
+        "study.ics",
+        "tasks.db"
+      ],
+      "db_byte_identical": true,
+      "db_reopened_and_verified": true,
+      "schedule_unchanged": true,
+      "operation": "preview",
+      "status": "Scheduled",
+      "error": null,
+      "preview_only": true,
+      "requires_confirmation": true,
+      "committed": false,
+      "planning_window": {
+        "end_utc_seconds": 1795791600,
+        "start_utc_seconds": 1795741200
+      },
+      "tasks": [
+        {
+          "official_deadline_utc_seconds": 1795784400,
+          "remaining_minutes": 60,
+          "task_id": "A"
+        },
+        {
+          "official_deadline_utc_seconds": 1795788000,
+          "remaining_minutes": 60,
+          "task_id": "B"
+        }
+      ],
+      "proposed_schedule": {
+        "fixed_events": [
+          {
+            "end_utc_seconds": 1795748400,
+            "id": "class",
+            "start_utc_seconds": 1795744800,
+            "title": "Class"
+          }
+        ],
+        "study_sessions": [
+          {
+            "end_utc_seconds": 1795744800,
+            "id": "session-A-1",
+            "is_locked": false,
+            "start_utc_seconds": 1795741200,
+            "status": "Planned",
+            "task_id": "A"
+          },
+          {
+            "end_utc_seconds": 1795752000,
+            "id": "session-B-1",
+            "is_locked": false,
+            "start_utc_seconds": 1795748400,
+            "status": "Planned",
+            "task_id": "B"
+          }
+        ]
+      },
+      "unscheduled_tasks": [],
+      "checker_message": "No schedule conflicts found. Burnout score: 0/100",
+      "checked_schedule_matches": true,
+      "ics_sha256": "fc470e8e1eaff638f75039d4b483d85f4e2cf76b9e736972fdedab37e5d0fc1d",
+      "ics": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//EduSchedule-Agent//Study Planner//VI\r\nCALSCALE:GREGORIAN\r\nBEGIN:VEVENT\r\nUID:session-A-1@eduschedule.agent\r\nDTSTAMP:20261212T153653Z\r\nDTSTART:20261127T010000Z\r\nDTEND:20261127T020000Z\r\nSUMMARY:[OOP] OOP design\r\nDESCRIPTION:Task: OOP design (A)\\nMon hoc: OOP\\nThoi luong: 60 phut\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:session-B-1@eduschedule.agent\r\nDTSTAMP:20261212T153653Z\r\nDTSTART:20261127T030000Z\r\nDTEND:20261127T040000Z\r\nSUMMARY:[OOP] OOP implementation\r\nDESCRIPTION:Task: OOP implementation (B)\\nMon hoc: OOP\\nThoi luong: 60 phut\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+      "matches_export_evidence": true
+    },
+    "R19-02": {
+      "input": "tests/r05/fixtures/ambiguous.txt",
+      "input_sha256": "18c63367637127c051c691d44b1b15320cd6c0ee2ed8575da5e1ebd2cc27336e",
+      "expected": "benchmark/fixtures/expected.json#/cases/R19-02",
+      "test": "PASS",
+      "exit_verified": 3,
+      "cli_status": "needs_confirmation",
+      "agent_steps": null,
+      "tools": [],
+      "answer": "Can xac nhan deadline truoc khi lap lich. Tra loi cac questions roi dung --resume va --answers.",
+      "files_at_end": [
+        "request.json",
+        "result.json"
+      ],
+      "committed": false,
+      "tasks": [],
+      "required_fields": [
+        "year"
+      ],
+      "questions": [
+        "Bạn xác nhận deadline thuộc năm nào (đủ bốn chữ số)?"
+      ],
+      "schedule_input": {
+        "fixed_events": [],
+        "study_sessions": []
+      }
+    },
+    "R19-03": {
+      "input": "benchmark/fixtures/cycle_request.json",
+      "input_sha256": "56019e89618c617e96620a775c47ba7e0b5bbf0d45949c60a98f4bb7f33837d8",
+      "expected": "benchmark/fixtures/expected.json#/cases/R19-03",
+      "test": "PASS",
+      "exit_verified": 0,
+      "cli_status": "completed",
+      "agent_steps": 2,
+      "tools": [
+        {
+          "name": "schedule_solver",
+          "arguments": {
+            "operation": "preview"
+          },
+          "success": false
+        }
+      ],
+      "answer": "Dependency cycle A -> B -> A.",
+      "files_at_end": [
+        "result.json",
+        "schedule.json",
+        "tasks.db"
+      ],
+      "db_byte_identical": true,
+      "db_reopened_and_verified": true,
+      "schedule_unchanged": true,
+      "operation": "preview",
+      "status": "Infeasible",
+      "error": {
+        "code": "NoValidSchedule",
+        "message": "No valid complete preview was produced; see reasons"
+      },
+      "preview_only": true,
+      "requires_confirmation": true,
+      "committed": false,
+      "planning_window": {
+        "end_utc_seconds": 1793372400,
+        "start_utc_seconds": 1793235600
+      },
+      "tasks": [
+        {
+          "official_deadline_utc_seconds": null,
+          "remaining_minutes": 30,
+          "task_id": "A"
+        },
+        {
+          "official_deadline_utc_seconds": null,
+          "remaining_minutes": 30,
+          "task_id": "B"
+        }
+      ],
+      "proposed_schedule": {
+        "fixed_events": [],
+        "study_sessions": []
+      },
+      "unscheduled_tasks": [
+        {
+          "missing_minutes": 30,
+          "official_deadline_utc_seconds": null,
+          "reason": "Remaining work was not fully allocated in this preview; see reasons",
+          "task_id": "A"
+        },
+        {
+          "missing_minutes": 30,
+          "official_deadline_utc_seconds": null,
+          "reason": "Remaining work was not fully allocated in this preview; see reasons",
+          "task_id": "B"
+        }
+      ],
+      "reasons": [
+        "Dependency cycle detected near task A"
+      ]
+    },
+    "R19-04": {
+      "input": "tests/fixtures/core03/partial_request.json",
+      "input_sha256": "11b352d71aa398e0d0ae0c420f1166c3efce7148a42db07eb0048afe145e6c78",
+      "expected": "benchmark/fixtures/expected.json#/cases/R19-04",
+      "test": "PASS",
+      "exit_verified": 0,
+      "cli_status": "completed",
+      "agent_steps": 3,
+      "tools": [
+        {
+          "name": "schedule_solver",
+          "arguments": {
+            "operation": "preview"
+          },
+          "success": true
+        },
+        {
+          "name": "conflict_checker",
+          "arguments": {},
+          "success": true
+        }
+      ],
+      "answer": "SHORT: scheduled 60/120 minutes; missing 60 minutes.",
+      "files_at_end": [
+        "result.json",
+        "schedule.json",
+        "tasks.db"
+      ],
+      "db_byte_identical": true,
+      "db_reopened_and_verified": true,
+      "schedule_unchanged": true,
+      "operation": "preview",
+      "status": "PartiallyScheduled",
+      "error": null,
+      "preview_only": true,
+      "requires_confirmation": true,
+      "committed": false,
+      "planning_window": {
+        "end_utc_seconds": 1795744800,
+        "start_utc_seconds": 1795741200
+      },
+      "tasks": [
+        {
+          "official_deadline_utc_seconds": 1795744800,
+          "remaining_minutes": 120,
+          "task_id": "SHORT"
+        }
+      ],
+      "proposed_schedule": {
+        "fixed_events": [],
+        "study_sessions": [
+          {
+            "end_utc_seconds": 1795744800,
+            "id": "session-SHORT-1",
+            "is_locked": false,
+            "start_utc_seconds": 1795741200,
+            "status": "Planned",
+            "task_id": "SHORT"
+          }
+        ]
+      },
+      "unscheduled_tasks": [
+        {
+          "missing_minutes": 60,
+          "official_deadline_utc_seconds": 1795744800,
+          "reason": "Remaining work was not fully allocated in this preview; see reasons",
+          "task_id": "SHORT"
+        }
+      ],
+      "checker_message": "No schedule conflicts found. Burnout score: 0/100",
+      "checked_schedule_matches": true
+    },
+    "R19-05": {
+      "input": "tests/fixtures/core03/recovery_before.json",
+      "input_sha256": "da6ee0b8fa9428fa6d13d31efad88b4d0091656392ff1c071c197e25b1f3af93",
+      "expected": "benchmark/fixtures/expected.json#/cases/R19-05",
+      "test": "PASS",
+      "exit_verified": 0,
+      "cli_status": "completed",
+      "agent_steps": 3,
+      "tools": [
+        {
+          "name": "schedule_solver",
+          "arguments": {
+            "missed_session_id": "missed",
+            "operation": "recovery_preview"
+          },
+          "success": true
+        },
+        {
+          "name": "conflict_checker",
+          "arguments": {},
+          "success": true
+        }
+      ],
+      "answer": "Recovered T1: 60 minutes. Preview only, awaiting confirmation.",
+      "files_at_end": [
+        "result.json",
+        "schedule.json",
+        "tasks.db"
+      ],
+      "db_byte_identical": true,
+      "db_reopened_and_verified": true,
+      "schedule_unchanged": true,
+      "operation": "recovery_preview",
+      "status": "Scheduled",
+      "error": null,
+      "preview_only": true,
+      "requires_confirmation": true,
+      "committed": false,
+      "planning_window": {
+        "end_utc_seconds": 1795755600,
+        "start_utc_seconds": 1795741200
+      },
+      "tasks": [
+        {
+          "official_deadline_utc_seconds": 1795755600,
+          "remaining_minutes": 60,
+          "task_id": "T1"
+        },
+        {
+          "official_deadline_utc_seconds": 1795762800,
+          "remaining_minutes": 60,
+          "task_id": "T2"
+        }
+      ],
+      "proposed_schedule": {
+        "fixed_events": [
+          {
+            "end_utc_seconds": 1795743000,
+            "id": "class",
+            "start_utc_seconds": 1795741200,
+            "title": "Class"
+          }
+        ],
+        "study_sessions": [
+          {
+            "end_utc_seconds": 1795741200,
+            "id": "missed",
+            "is_locked": false,
+            "start_utc_seconds": 1795737600,
+            "status": "Missed",
+            "task_id": "T1"
+          },
+          {
+            "end_utc_seconds": 1795748400,
+            "id": "locked",
+            "is_locked": true,
+            "start_utc_seconds": 1795744800,
+            "status": "Planned",
+            "task_id": "T2"
+          },
+          {
+            "end_utc_seconds": 1795744800,
+            "id": "session-T1-1",
+            "is_locked": false,
+            "start_utc_seconds": 1795743000,
+            "status": "Planned",
+            "task_id": "T1"
+          },
+          {
+            "end_utc_seconds": 1795750200,
+            "id": "session-T1-2",
+            "is_locked": false,
+            "start_utc_seconds": 1795748400,
+            "status": "Planned",
+            "task_id": "T1"
+          }
+        ]
+      },
+      "unscheduled_tasks": [],
+      "checker_message": "No schedule conflicts found. Burnout score: 0/100",
+      "checked_schedule_matches": true
+    }
+  },
+  "m8": {
+    "date": "2026-12-13",
+    "mode": "Local Debug. Real CLI and SQLite. Scripted HTTP loopback.",
+    "sha256": {
+      "tests/r19/cli_test.py": "0c222df6df6e0be7b4968f0fec971d21c695be03fd3a74fa7da8dcf8454794c2",
+      "tests/r19/fixture.cpp": "5923de87f03ad31df816d635b9ef398b4c3645b1132e440abdb3b357c5961f59",
+      "benchmark/fixtures/expected.json": "3284108b7585be32606abd396b0234ec59d2fad550bd4545cccfaba09737c47f",
+      "src/agent/agent_cli.cpp": "e9991f6c6a2f46a5320bf731d44effccab32ee0933137838c916266de5216f4f",
+      "src/agent/schedule_cli.cpp": "7fcd98667b75bca4b35bf5a2ed87a612e92a62e26bd969e0800962bf21edd596",
+      "build/bm05/ai_agent.exe": "4be7d03e9921e8debd5668331748721f1c75585fa58d9128108e07647da9c601",
+      "build/bm05/r19_fixture.exe": "f1cc94e73cfc957cbbba0d14c0a119eefd686edb1fa3fce70f5e5e98cd3194e6",
+      "src/client/ollama_client.cpp": "2b30e1a48bd5e761f22ae0caeff5f223e06105df42b17920ec5a902705aa0791",
+      "include/client/ollama_client.h": "762e1f60d8a7ee9225dbe30169092f7b0143b3ff1196d2d5659eb1bd724016ec",
+      "src/main.cpp": "74d80ddcac0a5de3d568654597e01fc990dc860bf2108a201f310578c057ae5d"
+    },
+    "r19_log": [
+      "SQLite unchanged, checked preview, 2 VEVENT(s) verified",
+      "R19 Kaggle configuration guards PASS | 8 checks",
+      "R19-01 PASS | exit 0 | 4 steps | Solver -> Checker -> ICS",
+      "R19-02 PASS | exit 3 | needs_confirmation: year | no tools, DB or ICS",
+      "R19-03 PASS | exit 0 | 2 steps | Infeasible / NoValidSchedule, dependency cycle, 0 sessions",
+      "R19-04 PASS | exit 0 | 3 steps | PartiallyScheduled | SHORT: scheduled 60/120 minutes; missing 60 minutes.",
+      "R19-05 PASS | exit 0 | 3 steps | Scheduled | T1 +60 min in 2 sessions, originals preserved"
+    ],
+    "r15_scripted": "4/4",
+    "curl_stub": "5 simulated checks passed, no real TLS or tunnel",
+    "ctest_scope": "Temporary copy omitting missing targets TASK-18/22/26/30 and CORE-02 only",
+    "ctest_passed": [
+      "agent_contract",
+      "calculator_tool",
+      "agent_foundation",
+      "task025_unit",
+      "scheduler",
+      "constraint_validator",
+      "recovery",
+      "core03_demo",
+      "core03_agent_integration",
+      "schedule_solver_tool",
+      "conflict_checker_tool",
+      "trajectory_ics",
+      "run_eval_offline",
+      "harness_contract",
+      "memory_tool",
+      "r11_sqlite_ics_trajectory",
+      "sqlite_task_repository",
+      "web_search_tool",
+      "ics_exporter_tool",
+      "ollama_client",
+      "r05_cli",
+      "r06_cli_skill_paths",
+      "r19_cli",
+      "task025_http",
+      "ollama_http",
+      "task13_parser",
+      "task13_client_transport",
+      "r06_deterministic",
+      "run_eval_cli"
+    ],
+    "deadline_extractor_passed": [
+      "task17_unit",
+      "task17_http_integration",
+      "task17_live_criteria",
+      "task21_unit"
+    ],
+    "r19_live": "Not run. Tunnel offline (ERR_NGROK_3200 on separate BM-08 attempt)."
+  }
+}

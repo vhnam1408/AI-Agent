@@ -1,6 +1,7 @@
 #pragma once
 
 #include <expected>
+#include <nlohmann/json.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -33,6 +34,9 @@ struct ParsedMessage {
 };
 
 using ParseResult = std::expected<ParsedMessage, ParseError>;
+
+// One object only, optionally enclosed by one complete JSON fence. Reject duplicate keys.
+[[nodiscard]] nlohmann::json parse_json_object(std::string_view content);
 
 // Đọc lời gọi tool trong content JSON, mảng calls hoặc khối Markdown chứa JSON.
 // known_tools rỗng: chỉ kiểm tra cú pháp tên; có phần tử: chỉ nhận tên trong danh sách.

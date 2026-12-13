@@ -27,7 +27,7 @@ using UniqueFilePtr = std::unique_ptr<std::FILE, FileDeleter>;
 // ============================================================================
 
 nlohmann::json Step::toJson() const {
-    return {
+    nlohmann::json result = {
         {"step_id", step_id},
         {"thought", thought},
         {"action", {
@@ -44,12 +44,20 @@ nlohmann::json Step::toJson() const {
         {"terminal_status", terminal_status.empty() ? nlohmann::json(nullptr)
                                                     : nlohmann::json(terminal_status)}
     };
+    if (evidence) result["evidence"] = *evidence;
+    if (checked_schedule) result["checked_schedule"] = *checked_schedule;
+    return result;
 }
 
 Trajectory::Trajectory(std::string taskId, std::string modelName)
     : taskId_(std::move(taskId)), model_(std::move(modelName)) {}
 
 void Trajectory::addStep(Step step) {
+    // Vision runs before the first tool. Do not count it as another Agent step.
+    if (steps_.empty() && step.evidence && step.evidence->contains("vision_tokens")) {
+        const auto tokens = step.evidence->at("vision_tokens").get<int>();
+        if (tokens > 0) { totalTokens_ += tokens; hasTokens_ = true; }
+    }
     if (step.tokens_used) {
         totalTokens_ += *step.tokens_used;
         hasTokens_ = true;

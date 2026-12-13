@@ -2,6 +2,10 @@
   "source_id": "BM-08",
   "text": "Submit Report for OOP on 10/12/2026 at 17:00 UTC+07:00.",
   "image": "bm08_timetable.png",
+  "confirmation_reply": {
+    "task_details": [{"id": "T1", "estimated_minutes": 180}],
+    "fixed_event_details": [{"source_id": "BM-08", "id": "F1", "title": "OOP", "start_utc_seconds": 1796864400, "end_utc_seconds": 1796868000, "explicit_confirmation": true, "evidence_verified": true}]
+  },
   "now_utc_seconds": 1796864400,
   "planning_end_utc_seconds": 1796882400,
   "current_schedule": {"fixed_events": [], "study_sessions": []}

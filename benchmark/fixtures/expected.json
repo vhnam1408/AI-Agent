@@ -62,9 +62,10 @@
       }
     },
     "R19-01": {
-      "instruction": "Lập lịch cho các việc đã nạp, kiểm tra đề xuất và báo liệu có xếp đủ hay không.",
+      "instruction": "Lập lịch cho các việc đã nạp, kiểm tra đề xuất và báo liệu có xếp đủ hay không. Chỉ khi xếp đủ và kiểm tra thành công, xuất study.ics từ proposal.",
       "input": "tests/fixtures/core03/valid_request.json",
-      "calls": ["schedule_solver", "conflict_checker"], "max_steps": 3,
+      "calls": ["schedule_solver", "conflict_checker", "ics_exporter"], "max_steps": 4,
+      "calendar_ref": "BM-06.expected",
       "expected_ref": "BM-05.expected"
     },
     "R19-02": {

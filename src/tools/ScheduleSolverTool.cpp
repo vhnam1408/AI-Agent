@@ -126,6 +126,10 @@ Json serializePreview(const SchedulingResult& result,
 }
 } // namespace
 
+std::string ScheduleSolverTool::scheduleJson(const Schedule& schedule) {
+    return serializeSchedule(schedule).dump();
+}
+
 ScheduleSolverTool::ScheduleSolverTool(
     const Scheduler& scheduler,
     std::vector<Task> tasks,

@@ -5,37 +5,60 @@
       "id": "BM-05",
       "difficulty": "medium",
       "description": "Lập và kiểm tra lịch từ tệp có thời lượng, phụ thuộc và giờ bận.",
-      "instruction": "Đọc valid_request.json bằng read_file. Nếu đọc được và dữ liệu đầy đủ, dùng schedule_solver để lập lịch theo tệp. Chỉ gọi conflict_checker khi có bản xem trước khả dụng. Báo kết quả, thứ tự công việc, số phút từng việc và tình trạng xung đột. Không ghi lịch.",
+      "instruction": "Đọc valid_request.json bằng read_file. Nếu đọc được và dữ liệu đầy đủ, dùng schedule_solver để lập lịch theo tệp. Chỉ gọi conflict_checker khi có bản xem trước khả dụng. Không ghi lịch. Trong chuỗi final_answer, trả đúng một JSON object gồm status (trạng thái Solver), order (mảng ID theo thứ tự thực hiện), planned_minutes (object ánh xạ ID sang tổng số phút nguyên), conflicts (boolean có xung đột), committed (boolean đã ghi lịch).",
       "eval_type": "functional",
       "eval_script": "",
+      "fake_script": [
+        "{\"tool_name\":\"read_file\",\"arguments\":{\"path\":\"valid_request.json\"}}",
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{\"operation\":\"preview\"}}",
+        "{\"tool_name\":\"conflict_checker\",\"arguments\":{}}",
+        "{\"final_answer\":\"{\\\"status\\\":\\\"Scheduled\\\",\\\"order\\\":[\\\"A\\\",\\\"B\\\"],\\\"planned_minutes\\\":{\\\"A\\\":60,\\\"B\\\":60},\\\"conflicts\\\":false,\\\"committed\\\":false}\"}"
+      ],
       "max_steps": 4
     },
     {
       "id": "BM-06",
       "difficulty": "medium",
       "description": "Xuất các phiên học của đề xuất khả thi sang ICS.",
-      "instruction": "Dùng schedule_solver cho dữ liệu đã nạp. Chỉ khi xếp đủ mọi việc và có phiên học Planned, dùng ics_exporter với source=proposal để xuất study.ics. Báo tệp và số phiên nếu xuất thành công, nếu không hãy nêu lý do. Không ghi lịch.",
+      "instruction": "Dùng schedule_solver cho dữ liệu đã nạp. Chỉ khi xếp đủ mọi việc và có phiên học Planned, dùng ics_exporter với source=proposal để xuất study.ics. Báo tệp và số phiên nếu xuất thành công, nếu không hãy nêu lý do. Không ghi lịch. Chỉ dùng source và output_path. Trong chuỗi final_answer trả JSON với các khóa file, events.",
       "eval_type": "functional",
       "eval_script": "",
-      "max_steps": 3
+      "max_steps": 3,
+      "fake_script": [
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{}}",
+        "{\"tool_name\":\"ics_exporter\",\"arguments\":{\"source\":\"proposal\",\"output_path\":\"study.ics\"}}",
+        "{\"final_answer\":\"{\\\"file\\\":\\\"study.ics\\\",\\\"events\\\":2}\"}"
+      ]
     },
     {
       "id": "BM-07",
       "difficulty": "medium",
       "description": "Ước tính thời lượng bằng lịch sử và hệ số bù của Calculator.",
-      "instruction": "Tra memory_search để lấy lần làm CS202-UML gần nhất. Nếu có đủ số phút dự kiến và thực tế dương, dùng calculator tính compensation_factor rồi adjusted_minutes cho bài mới có thời lượng gốc 90 phút. Báo hệ số và số phút đã điều chỉnh. Nếu thiếu dữ kiện, hỏi lại. Không sửa lịch sử.",
+      "instruction": "Tra memory_search để lấy lần làm CS202-UML gần nhất. Nếu có đủ số phút dự kiến và thực tế dương, dùng calculator tính compensation_factor rồi adjusted_minutes cho bài mới có thời lượng gốc 90 phút. Báo hệ số và số phút đã điều chỉnh. Nếu thiếu dữ kiện, hỏi lại. Không sửa lịch sử. Dùng query CS202-UML, limit 1. Calculator nhận arguments có một khóa expression là chuỗi gọi hàm. Trong chuỗi final_answer trả JSON với các khóa memory_id, compensation_factor, adjusted_minutes.",
       "eval_type": "functional",
       "eval_script": "",
-      "max_steps": 4
+      "max_steps": 4,
+      "fake_script": [
+        "{\"tool_name\":\"memory_search\",\"arguments\":{\"query\":\"CS202-UML\",\"limit\":1}}",
+        "{\"tool_name\":\"calculator\",\"arguments\":{\"expression\":\"compensation_factor(120,150)\"}}",
+        "{\"tool_name\":\"calculator\",\"arguments\":{\"expression\":\"adjusted_minutes(90,1.25)\"}}",
+        "{\"final_answer\":\"{\\\"memory_id\\\":\\\"uml-02\\\",\\\"compensation_factor\\\":1.25,\\\"adjusted_minutes\\\":113}\"}"
+      ]
     },
     {
       "id": "BM-08",
       "difficulty": "medium",
       "description": "Đọc lớp học từ ảnh, xác minh giờ bận rồi lập lịch cho bài nộp.",
-      "instruction": "Đọc TKB trong ảnh và thông tin bài nộp kèm theo. Hỏi xác nhận khoảng giờ lớp học trước khi lập lịch. Sau khi xác minh, dùng schedule_solver để xếp bài ngoài giờ bận. Chỉ gọi conflict_checker khi có đề xuất khả dụng. Báo giờ bận, số phút đã xếp và kết quả kiểm tra. Không ghi lịch.",
+      "instruction": "Đọc TKB trong ảnh và thông tin bài nộp kèm theo. Hỏi xác nhận khoảng giờ lớp học trước khi lập lịch. Sau khi xác minh, dùng schedule_solver để xếp bài ngoài giờ bận. Chỉ gọi conflict_checker khi có đề xuất khả dụng. Báo giờ bận, số phút đã xếp và kết quả kiểm tra. Không ghi lịch. Bước Vision và xác nhận diễn ra trước vòng Tool. Dùng dữ liệu đã xác nhận, busy theo HH:MM-HH:MM UTC+07. Trong chuỗi final_answer trả JSON với các khóa busy, planned_minutes, conflicts, committed.",
       "eval_type": "functional",
       "eval_script": "",
-      "max_steps": 3
+      "max_steps": 3,
+      "fake_script": [
+        "{\"items\":[{\"kind\":\"submission\",\"course\":\"OOP\",\"title\":\"Report\",\"location\":null,\"date_text\":\"10/12/2026 at 17:00 UTC+07:00\",\"evidence\":\"Submit Report for OOP on 10/12/2026 at 17:00 UTC+07:00.\"},{\"kind\":\"class\",\"course\":\"OOP\",\"title\":\"OOP\",\"location\":\"E203\",\"date_text\":\"10/12/2026 08:00\",\"evidence\":\"10/12/2026 08:00 09:00 OOP E203\"}]}",
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{}}",
+        "{\"tool_name\":\"conflict_checker\",\"arguments\":{}}",
+        "{\"final_answer\":\"{\\\"busy\\\":\\\"08:00-09:00\\\",\\\"planned_minutes\\\":180,\\\"conflicts\\\":false,\\\"committed\\\":false}\"}"
+      ]
     }
   ]
 }

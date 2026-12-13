@@ -1,6 +1,7 @@
 #pragma once
 
 #include "trajectory.h"
+#include "r15_evaluation.h"
 
 #include <algorithm>
 #include <cctype>
@@ -65,6 +66,10 @@ public:
         const Trajectory& trajectory,
         const BenchmarkTask& task
     ) const override {
+        if (!trajectory.isSuccess()) {
+            return {false, 0.0, "Agent did not complete", trajectory.getErrorMessage().empty()
+                ? "Agent did not complete" : trajectory.getErrorMessage()};
+        }
         if (task.expected_keywords.empty()) {
             // Không có ràng buộc từ khóa -> coi như đạt nếu Agent không bị crash
             return {trajectory.isSuccess(), trajectory.isSuccess() ? 1.0 : 0.0, "Không có yêu cầu từ khóa.", ""};
@@ -128,7 +133,11 @@ private:
 // kết quả đầu ra đúng logic)
 // ============================================================================
 class FunctionalEvaluator : public IEvaluator {
+    std::filesystem::path root_ = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
 public:
+    FunctionalEvaluator() = default;
+    explicit FunctionalEvaluator(const std::filesystem::path& repoRoot) : root_(repoRoot) {}
+
     [[nodiscard]] std::string_view name() const noexcept override {
         return "FunctionalEvaluator";
     }
@@ -139,7 +148,8 @@ public:
     ) const override {
         // Kiểm tra xem Agent có kết thúc thành công không
         if (!trajectory.isSuccess()) {
-            return {false, 0.0, "Agent kết thúc với trạng thái thất bại.", trajectory.getErrorMessage()};
+            return {false, 0.0, "Agent kết thúc với trạng thái thất bại.",
+                    trajectory.getErrorMessage().empty() ? "Agent did not complete" : trajectory.getErrorMessage()};
         }
 
         // Kiểm tra số bước không vượt quá giới hạn
@@ -147,21 +157,20 @@ public:
             return {false, 0.0, "Vượt quá số bước cho phép (" + std::to_string(task.max_steps) + ")", "Exceeded max steps"};
         }
 
-        // Kiểm tra xem có ít nhất một công cụ được gọi thành công không
-        bool hasSuccessfulToolCall = false;
-        for (const auto& step : trajectory.getSteps()) {
-            if (step.action_type == "tool_call" && step.tool_success) {
-                hasSuccessfulToolCall = true;
-                break;
+        if (task.id == "BM-05" && task.eval_type == "functional") {
+            const auto reason = bm05::check(trajectory, root_);
+            if (!reason.empty()) return {false, 0.0, "BM-05 failed", reason};
+            return {true, 1.0, "BM-05 verified", ""};
+        }
+        if (task.eval_type == "functional" && (task.id == "BM-06" || task.id == "BM-07" || task.id == "BM-08")) {
+            try {
+                r15::check(trajectory, task.id, root_);
+                return {true, 1.0, task.id + " verified", ""};
+            } catch (const std::exception& error) {
+                return {false, 0.0, task.id + " failed", error.what()};
             }
         }
-
-        // Nếu đề bài có kịch bản eval_script, ghi nhận kịch bản cần thẩm định
-        EvaluationResult result;
-        result.passed = hasSuccessfulToolCall || !trajectory.getFinalAnswer().empty();
-        result.score = result.passed ? 1.0 : 0.0;
-        result.feedback = result.passed ? "Thực thi tính năng hoàn tất hợp lệ." : "Không có công cụ hoặc kết quả hợp lệ.";
-        return result;
+        return {false, 0.0, "Unsupported functional task", "No functional oracle for " + task.id};
     }
 };
 
