@@ -1,0 +1,83 @@
+{
+  "benchmark_id": "BM-H01",
+  "difficulty": "hard",
+  "category": "adaptive_recovery",
+  "description": "Phuc hoi lich hoc khi bo lo phien S_CODE_MISSED cua T_CODE co phu thuoc T_UML (phien khoa) va 2 lich ban co dinh.",
+  "source_id": "r13-bm-h01-recovery",
+  "text": "Môn OOP: Nộp Báo cáo Thiết kế UML trước 14/12/2026 12:00 trên LMS.\nMôn OOP: Nộp Báo cáo Cài đặt Hệ thống trước 14/12/2026 16:00 trên LMS.",
+  "operation": "recovery_preview",
+  "missed_session_id": "S_CODE_MISSED",
+  "now_utc_seconds": 1797217200,
+  "planning_end_utc_seconds": 1797242400,
+  "task_details": [
+    {
+      "item_index": 0,
+      "match_title": "Thiết kế UML",
+      "id": "T_UML",
+      "estimated_minutes": 60,
+      "remaining_minutes": 60,
+      "priority": "High",
+      "status": "InProgress",
+      "dependencies": []
+    },
+    {
+      "item_index": 1,
+      "match_title": "Cài đặt Hệ thống",
+      "id": "T_CODE",
+      "estimated_minutes": 150,
+      "remaining_minutes": 90,
+      "priority": "High",
+      "status": "Todo",
+      "dependencies": ["T_UML"]
+    }
+  ],
+  "current_schedule": {
+    "fixed_events": [
+      {
+        "id": "F_CLASS",
+        "title": "Lich hoc He dieu hanh",
+        "start_utc_seconds": 1797222600,
+        "end_utc_seconds": 1797228000
+      },
+      {
+        "id": "F_LAB",
+        "title": "Thuc hanh Mang may tinh",
+        "start_utc_seconds": 1797231600,
+        "end_utc_seconds": 1797235200
+      }
+    ],
+    "study_sessions": [
+      {
+        "id": "S_UML_LOCKED",
+        "task_id": "T_UML",
+        "start_utc_seconds": 1797217200,
+        "end_utc_seconds": 1797220800,
+        "is_locked": true,
+        "status": "Planned"
+      },
+      {
+        "id": "S_CODE_MISSED",
+        "task_id": "T_CODE",
+        "start_utc_seconds": 1797211800,
+        "end_utc_seconds": 1797217200,
+        "is_locked": false,
+        "status": "Missed"
+      }
+    ]
+  },
+  "expected_outcome": {
+    "cli_status": "completed",
+    "solver_operation": "recovery_preview",
+    "solver_status": "Scheduled",
+    "schedule_valid": true,
+    "committed": false,
+    "required_tools": ["schedule_solver", "conflict_checker"],
+    "target_task_id": "T_CODE",
+    "expected_recovered_minutes": 90,
+    "dependency_end_utc_seconds": 1797220800,
+    "target_deadline_utc_seconds": 1797238800,
+    "preserved_missed_session_id": "S_CODE_MISSED",
+    "preserved_locked_session_id": "S_UML_LOCKED",
+    "preserved_fixed_event_ids": ["F_CLASS", "F_LAB"]
+  }
+}
