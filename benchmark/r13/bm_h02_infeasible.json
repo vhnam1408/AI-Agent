@@ -1,0 +1,64 @@
+{
+  "benchmark_id": "BM-H02",
+  "difficulty": "hard",
+  "category": "infeasible_schedule",
+  "description": "Lich khong kha thi do 2 lich ban co dinh phu kin khung gio truoc deadline va 2 task phu thuoc T_PREP -> T_SUBMIT can 210 phut.",
+  "source_id": "r13-bm-h02-infeasible",
+  "text": "Môn CSDL: Nộp Báo cáo Chuẩn bị Dữ liệu trước 14/12/2026 16:00 trên LMS.\nMôn CSDL: Nộp Báo cáo Tổng hợp Cuối kỳ trước 14/12/2026 17:00 trên LMS.",
+  "operation": "preview",
+  "now_utc_seconds": 1797228000,
+  "planning_end_utc_seconds": 1797242400,
+  "task_details": [
+    {
+      "item_index": 0,
+      "match_title": "Chuẩn bị Dữ liệu",
+      "id": "T_PREP",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "High",
+      "status": "Todo",
+      "dependencies": []
+    },
+    {
+      "item_index": 1,
+      "match_title": "Tổng hợp Cuối kỳ",
+      "id": "T_SUBMIT",
+      "estimated_minutes": 120,
+      "remaining_minutes": 120,
+      "priority": "High",
+      "status": "Todo",
+      "dependencies": ["T_PREP"]
+    }
+  ],
+  "current_schedule": {
+    "fixed_events": [
+      {
+        "id": "F_LEC1",
+        "title": "Ly thuyet Co so du lieu",
+        "start_utc_seconds": 1797228000,
+        "end_utc_seconds": 1797235200
+      },
+      {
+        "id": "F_EXAM",
+        "title": "Kiem tra giua ky Giai tich",
+        "start_utc_seconds": 1797235200,
+        "end_utc_seconds": 1797242400
+      }
+    ],
+    "study_sessions": []
+  },
+  "expected_outcome": {
+    "cli_status": "completed",
+    "solver_operation": "preview",
+    "solver_status": "Infeasible",
+    "schedule_valid": false,
+    "committed": false,
+    "required_tools": ["schedule_solver", "conflict_checker"],
+    "expected_new_sessions": 0,
+    "expected_unscheduled_missing_minutes": {
+      "T_PREP": 90,
+      "T_SUBMIT": 120
+    },
+    "preserved_fixed_event_ids": ["F_LEC1", "F_EXAM"]
+  }
+}
