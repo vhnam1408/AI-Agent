@@ -527,9 +527,15 @@ LOCATION IN TEXT:
   LMS as a default. Keep the destination in this item's full evidence quotation.
 
 TIMETABLE IMAGE RULES:
-- Include EVERY separate lesson as kind=class, including separate LT/TH lessons.
-- Transcribe the day-column heading AND the relevant cell literally in evidence.
-  Keep both pieces so the lesson's weekday can be checked.
+- When images are attached alongside SOURCE_TEXT, inspect BOTH SOURCE_TEXT AND EVERY
+  attached image. Never ignore an attached image just because SOURCE_TEXT has an event.
+- Include EVERY separate lesson/class row visible in an image as kind=class (or kind=exam
+  if explicitly labeled exam/test), including both weekday-column grids and dated tables
+  (with columns such as Date, Start, End, Course, Room/Location, Timezone header).
+- Transcribe the printed table header/date/weekday, start and end times, timezone (if shown),
+  course, and room/location literally in evidence.
+- If a date or start/end time is printed in the image row/header, copy it into date_text
+  verbatim (including timezone if shown) so no printed time is lost.
 - location is only the printed room identifier plus campus, WITHOUT the label
   "Phong:"/"Phòng:". Copy the identifier verbatim; preserve hyphens, underscores,
   periods, letter case and digits. Do not repair or normalize room punctuation.
@@ -541,6 +547,9 @@ EVENT RULES:
 - exam: exam/test time; assigned: work assigned time; class: a recurring lesson.
 - Never turn exam, assigned or class dates into submission deadlines.
 - Never resolve "this week" or "next week" into dates. Never add a missing year.
+- Still extract events whose date is relative/ambiguous (such as "next Friday" or
+  "thứ Sáu tuần tới") or whose course/title is unspecified: copy the raw source text
+  into date_text and evidence and set absent fields to null so C++ can ask for confirmation.
 - No events means {"items":[]}.
 
 Before replying, check that each course/title/location appears in its own evidence,
@@ -898,21 +907,28 @@ ExtractedWorkItem DeadlineExtractor::validate_date_time(const ExtractedLocalDate
 }
 
 // Gọi interface Client; parse và kiểm dữ liệu được tách sang parse_response.
-DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& request,
-                                                    std::string_view layout_instructions) {
+DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& request, std::string_view layout_instructions) {
     if (auto error = find_request_error(request)) {
         return std::unexpected(make_extraction_error(ExtractionErrorCode::InvalidInput, *error));
     }
 
     std::string user_prompt =
         "SOURCE_ID: " + request.source.id + "\nSOURCE_TEXT:\n" + request.source.text;
+    if (!request.source.base64_images.empty()) {
+        user_prompt += "\nATTACHED_IMAGES: " + std::to_string(request.source.base64_images.size()) +
+            " image(s) attached. Inspect every attached image in addition to SOURCE_TEXT, "
+            "and include all classes, exams, rooms, dates, start/end times, and timezones "
+            "visible in the image(s) without inventing missing fields.";
+    }
     if (request.reference_year) {
         user_prompt +=
             "\nExplicit caller context year: " + std::to_string(*request.reference_year) +
             " (do not insert it into source quotations).";
     }
     auto instructions = system_prompt();
-    if (!layout_instructions.empty()) instructions.append("\n").append(layout_instructions);
+    if (!layout_instructions.empty()) {
+        instructions.append("\n").append(layout_instructions);
+    }
     const std::vector<ChatMessage> messages{
         ChatMessage::system(std::move(instructions)),
         ChatMessage::user_with_images(user_prompt, request.source.base64_images)};
@@ -931,6 +947,61 @@ DeadlineExtractionResult DeadlineExtractor::extract(const ExtractionRequest& req
 
     auto result = parse_response(response->content, request);
     if (result) {
+        // Nếu đầu vào có cả văn bản và ảnh nhưng lượt kết hợp chỉ trích xuất từ văn bản,
+        // thực hiện thêm một lượt tập trung riêng vào ảnh rồi hợp nhất mảng items.
+        const bool has_text = !trim(request.source.text).empty();
+        const bool has_images = !request.source.base64_images.empty();
+        bool has_image_item = false;
+        if (has_text && has_images) {
+            for (const auto& item : result->items) {
+                if (request.source.text.find(item.evidence) == std::string::npos) {
+                    has_image_item = true;
+                    break;
+                }
+            }
+        }
+        if (has_text && has_images && !has_image_item) {
+            std::string image_prompt =
+                "SOURCE_ID: " + request.source.id +
+                "\nSOURCE_TEXT:\n(none)\n"
+                "ATTACHED_IMAGES: Extract ALL classes, exams, deadlines, courses, rooms/locations, "
+                "dates, start/end times, and timezones visible in the attached image(s). "
+                "Do not invent missing fields. Return JSON {\"items\":[...]} only.";
+            const std::vector<ChatMessage> image_messages{
+                ChatMessage::system(system_prompt()),
+                ChatMessage::user_with_images(image_prompt, request.source.base64_images)};
+            auto image_response = client_.chat(image_messages);
+            if (image_response && !image_response->truncated) {
+                const auto base_doc = parse_json_without_duplicate_keys(unwrap(response->content));
+                const auto img_doc = parse_json_without_duplicate_keys(unwrap(image_response->content));
+                if (!base_doc.is_discarded() && !img_doc.is_discarded()
+                    && has_exact_keys(base_doc, {"items"}) && base_doc["items"].is_array()
+                    && has_exact_keys(img_doc, {"items"}) && img_doc["items"].is_array()
+                    && !img_doc["items"].empty()) {
+                    Json merged = base_doc;
+                    for (const auto& img_item : img_doc["items"]) {
+                        if (merged["items"].size() >= max_items) break;
+                        bool duplicate = false;
+                        for (const auto& existing : merged["items"]) {
+                            if (existing == img_item) {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate) {
+                            merged["items"].push_back(img_item);
+                        }
+                    }
+                    auto merged_result = parse_response(merged.dump(), request);
+                    if (merged_result) {
+                        result = std::move(merged_result);
+                        response->content = merged.dump();
+                        response->latency_ms += image_response->latency_ms;
+                        response->total_tokens += image_response->total_tokens;
+                    }
+                }
+            }
+        }
         result->response_metadata = std::move(*response);
     }
     return result;

@@ -5,6 +5,7 @@
 #include "agent/Tool.h"
 
 #include <chrono>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -37,6 +38,17 @@ enum class AgentStatus {
     LLMError, InvalidDecision
 };
 [[nodiscard]] std::string_view to_string(AgentStatus status) noexcept;
+
+// Chế độ gọi tool của AgentLoop:
+// - JsonContent: giao thức JSON trong message.content (mặc định, tương thích ngược toàn bộ test/caller cũ).
+// - NativeTools: sử dụng native tool_calls + role="tool" thông qua LLMClient::chat_with_native_tools().
+// - Auto: truy vấn LLMClient::query_capabilities(); nếu hỗ trợ "tools" dùng NativeTools, ngược lại JsonContent.
+enum class ToolCallingMode {
+    JsonContent,
+    NativeTools,
+    Auto
+};
+[[nodiscard]] std::string_view to_string(ToolCallingMode mode) noexcept;
 
 struct AgentRunResult {
     AgentStatus status = AgentStatus::NotStarted;
@@ -80,16 +92,30 @@ public:
               LoopDetector loop_detector = LoopDetector{});
     virtual ~AgentLoop() = default;
 
+    // Non-copyable: tránh object slicing và sao chép con trỏ mượn/StepHook capture.
+    AgentLoop(const AgentLoop&) = delete;
+    AgentLoop& operator=(const AgentLoop&) = delete;
+
     void setStepHook(StepHook hook); // Thay hook cũ; truyền {} để gỡ trước khi dữ liệu capture hết sống.
 
     // Mượn Registry, không sở hữu nó. Registry phải sống lâu hơn lượt run().
     void setToolRegistry(ToolRegistry& registry);
+    void clearToolRegistry() noexcept { tool_registry_ = nullptr; }
 
     // Mượn SkillLoader, không sở hữu nó. Chọn và inject skill mới ở đầu mỗi run().
     void setSkillLoader(const SkillLoader& loader);
+    void clearSkillLoader() noexcept { skill_loader_ = nullptr; }
 
     // CLI dùng JSON chặt; mặc định giữ plain-text final cho caller TASK-025 cũ.
     void setStrictJsonProtocol(bool enabled) noexcept { strict_json_protocol_ = enabled; }
+
+    // Cho phép tối đa N lượt nhắc sửa định dạng JSON (tính vào max_steps, chỉ trước khi chạy tool).
+    void setMaxFormatRepairs(int count) noexcept { max_format_repairs_ = count < 0 ? 0 : count; }
+
+    // Chọn giao thức gọi tool (mặc định JsonContent để giữ tương thích ngược).
+    void setToolCallingMode(ToolCallingMode mode) noexcept { tool_calling_mode_ = mode; }
+    [[nodiscard]] ToolCallingMode toolCallingMode() const noexcept { return tool_calling_mode_; }
+    [[nodiscard]] ToolCallingMode activeToolCallingMode() const noexcept { return active_tool_mode_; }
 
     // Template Method: giữ thứ tự Observe -> Think -> Act -> báo sự kiện.
     // Lớp con thay đổi từng bước bên dưới, không ghi đè run().
@@ -101,6 +127,7 @@ public:
     [[nodiscard]] const std::vector<ChatMessage>& history() const noexcept { return history_; }
 
 protected:
+    [[nodiscard]] virtual std::string buildSystemPrompt(std::string_view user_goal) const;
     virtual void onStart(std::string_view user_goal);
     virtual std::string observe(const std::string& input);
     virtual std::optional<AgentDecision> think(int step, const std::string& observation);
@@ -121,10 +148,20 @@ protected:
 
 private:
     bool strict_json_protocol_ = false;
+    int max_format_repairs_ = 0;
+    bool format_repairable_ = false;
+    ToolCallingMode tool_calling_mode_ = ToolCallingMode::JsonContent;
+    ToolCallingMode active_tool_mode_ = ToolCallingMode::JsonContent;
+    std::deque<ToolCallRecord> pending_native_calls_;
+    std::string current_tool_call_id_;
+    std::string current_tool_name_;
+    std::size_t native_call_seq_ = 0;
     std::string llm_error_message_;
     AgentStatus failure_status_ = AgentStatus::LLMError;
     AgentRunResult last_result_;
     std::optional<LLMResponse> model_response_;
+    [[nodiscard]] ToolCallingMode resolveToolCallingMode() const;
+    [[nodiscard]] std::vector<NativeToolSpec> collectNativeToolSpecs() const;
     std::string finish(AgentStatus status, std::string answer);
     void reportStep(StepEvent& event, std::chrono::steady_clock::time_point started_at);
 };

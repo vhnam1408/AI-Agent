@@ -13,11 +13,17 @@ ToolChatResult OllamaClient::chat_with_tools(
     const auto invalid = [](std::string message) -> ToolChatResult {
         return std::unexpected(LLMError{LLMErrorType::InvalidRequest, std::move(message), 0, 0});
     };
+    if (!m_curl) {
+        return std::unexpected(LLMError{LLMErrorType::NetworkError,
+            "OllamaClient handle is null (moved-from instance).", 0, 0});
+    }
     if (messages.empty() || tools.empty()) return invalid("Messages and tool definitions must be nonempty");
-    if (m_config.model_name.find_first_not_of(" \t\r\n") == std::string::npos ||
-        !(m_config.base_url.starts_with("http://") || m_config.base_url.starts_with("https://")) ||
-        !std::isfinite(m_config.temperature) || m_config.temperature < 0 || m_config.temperature > 2 ||
-        m_config.timeout_ms <= 0 || m_config.connect_timeout_ms <= 0) return invalid("Invalid Client configuration");
+    if (const auto cfg_check = validate_llm_config(m_config); !cfg_check) {
+        return std::unexpected(cfg_check.error());
+    }
+    if (const auto vis_check = check_multimodal_capability(messages); !vis_check) {
+        return std::unexpected(vis_check.error());
+    }
     try {
         std::vector<std::string> known;
         std::unordered_set<std::string> seen;
@@ -63,6 +69,8 @@ ToolChatResult OllamaClient::chat_with_tools(
     } catch (const nlohmann::json::exception& error) {
         return std::unexpected(LLMError{LLMErrorType::MalformedJson, error.what(), 0, 0});
     } catch (const std::runtime_error& error) {
+        return std::unexpected(LLMError{LLMErrorType::NetworkError, error.what(), 0, 0});
+    } catch (const std::exception& error) {
         return std::unexpected(LLMError{LLMErrorType::NetworkError, error.what(), 0, 0});
     }
 }
