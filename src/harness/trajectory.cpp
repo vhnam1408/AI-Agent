@@ -1,5 +1,6 @@
 #include "harness/trajectory.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <format>
 #include <fstream>
@@ -29,7 +30,7 @@ using UniqueFilePtr = std::unique_ptr<std::FILE, FileDeleter>;
 nlohmann::json Step::toJson() const {
     nlohmann::json result = {
         {"step_id", step_id},
-        {"thought", thought},
+        {"thought", thought.empty() ? nlohmann::json(nullptr) : nlohmann::json(thought)},
         {"action", {
             {"type", action_type},
             {"tool", tool_name},
@@ -73,6 +74,9 @@ nlohmann::json Trajectory::toJson() const {
     j["total_tokens"] = hasTokens_ ? nlohmann::json(totalTokens_) : nlohmann::json(nullptr);
     j["total_time_ms"] = totalTimeMs_;
     j["final_answer"] = finalAnswer_;
+    j["stop_reason"] = stopReason_.empty() ? nlohmann::json(nullptr) : nlohmann::json(stopReason_);
+    j["error_classification"] = errorClassification_.empty()
+        ? nlohmann::json(nullptr) : nlohmann::json(errorClassification_);
     if (!errorMessage_.empty()) {
         j["error_message"] = errorMessage_;
     }
@@ -174,6 +178,66 @@ std::string IcsExporter::escapeText(std::string_view text) {
     return escaped;
 }
 
+std::string IcsExporter::foldLine(std::string_view line) {
+    constexpr std::size_t kMaxOctets = 75;
+    if (line.size() <= kMaxOctets) {
+        return std::string(line);
+    }
+
+    std::string folded;
+    folded.reserve(line.size() + (line.size() / kMaxOctets) * 3);
+
+    std::size_t pos = 0;
+    bool firstLine = true;
+    while (pos < line.size()) {
+        // Dòng nối tiếp bắt đầu bằng 1 khoảng trắng ' ' nên còn tối đa 74 octets nội dung.
+        const std::size_t maxChunk = firstLine ? kMaxOctets : (kMaxOctets - 1);
+        const std::size_t remaining = line.size() - pos;
+        std::size_t chunk = std::min(maxChunk, remaining);
+
+        if (pos + chunk < line.size()) {
+            // 1. Bảo đảm không cắt giữa code point UTF-8 (byte nối tiếp dạng 10xxxxxx)
+            while (chunk > 0 && (static_cast<unsigned char>(line[pos + chunk]) & 0xC0) == 0x80) {
+                --chunk;
+            }
+            // 2. Ưu tiên ngắt sạch ngay sau "\\n" hoặc tại khoảng trắng để tránh cắt giữa URL/từ
+            std::size_t preferred = 0;
+            for (std::size_t i = chunk; i >= 2; --i) {
+                if (line[pos + i - 2] == '\\' && line[pos + i - 1] == 'n') {
+                    preferred = i;
+                    break;
+                }
+            }
+            if (preferred == 0) {
+                for (std::size_t i = chunk; i >= 1; --i) {
+                    if (line[pos + i - 1] == ' ') {
+                        preferred = i;
+                        break;
+                    }
+                }
+            }
+            if (preferred > 0) {
+                chunk = preferred;
+            }
+            // Trường hợp đặc biệt ký tự đơn vượt quá biên (không xảy ra với UTF-8 chuẩn <= 4 bytes)
+            if (chunk == 0) {
+                chunk = std::min<std::size_t>(remaining, 4);
+                while (chunk < remaining && (static_cast<unsigned char>(line[pos + chunk]) & 0xC0) == 0x80) {
+                    ++chunk;
+                }
+            }
+        }
+
+        if (!firstLine) {
+            folded += "\r\n ";
+        }
+        folded.append(line.substr(pos, chunk));
+        pos += chunk;
+        firstLine = false;
+    }
+    return folded;
+}
+
 std::string IcsExporter::toIcsString(std::span<const IcsEvent> events, TimePoint dtStamp) {
     const std::string stampStr = formatUtcTimestamp(dtStamp);
 
@@ -189,19 +253,19 @@ std::string IcsExporter::toIcsString(std::span<const IcsEvent> events, TimePoint
         }
         out += std::format(
             "BEGIN:VEVENT\r\n"
-            "UID:{}\r\n"
+            "{}\r\n"
             "DTSTAMP:{}\r\n"
             "DTSTART:{}\r\n"
             "DTEND:{}\r\n"
-            "SUMMARY:{}\r\n"
-            "DESCRIPTION:{}\r\n"
+            "{}\r\n"
+            "{}\r\n"
             "END:VEVENT\r\n",
-            escapeText(ev.uid),
+            foldLine("UID:" + escapeText(ev.uid)),
             stampStr,
             formatUtcTimestamp(ev.slot.start),
             formatUtcTimestamp(ev.slot.end),
-            escapeText(ev.summary),
-            escapeText(ev.description));
+            foldLine("SUMMARY:" + escapeText(ev.summary)),
+            foldLine("DESCRIPTION:" + escapeText(ev.description)));
     }
 
     out += "END:VCALENDAR\r\n";

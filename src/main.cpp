@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <cmath>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -96,6 +97,9 @@ std::string ask(const std::string& label, const std::string& default_value = "")
 }
 
 int run_application(int argc, char* argv[]) {
+    if (argc > 1 && std::string_view(argv[1]) == "--api") {
+        return run_api_application(argc, argv);
+    }
     if (argc > 1 && std::string_view(argv[1]) == "--schedule") {
         return run_schedule_application(argc, argv);
     }
@@ -212,8 +216,10 @@ int main(int argc, char* argv[]) {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
     // Console code pages do not change the narrow argv supplied by the Windows CRT.
-    std::string goalUtf8;
-    if (argc > 1 && std::string_view(argv[1]) == "--agent") {
+    std::vector<std::string> utf8Values;
+    const bool apiMode = argc > 1 && std::string_view(argv[1]) == "--api";
+    if (apiMode || (argc > 1 && std::string_view(argv[1]) == "--agent")) {
+        utf8Values.resize(argc);
         int count = 0;
         auto wide = CommandLineToArgvW(GetCommandLineW(), &count);
         if (!wide || count != argc) {
@@ -222,13 +228,18 @@ int main(int argc, char* argv[]) {
         }
         for (int i = 2; i + 1 < argc; ) {
             if (std::string_view(argv[i]) == "--kaggle") { ++i; continue; }
-            if (std::string_view(argv[i]) != "--goal") { i += 2; continue; }
-            const auto* goal = wide[i + 1];
-            const int size = WideCharToMultiByte(CP_UTF8, 0, goal, -1, nullptr, 0, nullptr, nullptr);
-            goalUtf8.resize(size);
-            WideCharToMultiByte(CP_UTF8, 0, goal, -1, goalUtf8.data(), size, nullptr, nullptr);
-            argv[i + 1] = goalUtf8.data();
-            break;
+            if (apiMode || std::string_view(argv[i]) == "--goal") {
+                const auto* value = wide[i + 1];
+                const int size = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+                auto& encoded = utf8Values[i + 1];
+                encoded.resize(size);
+                if (!WideCharToMultiByte(CP_UTF8, 0, value, -1, encoded.data(), size, nullptr, nullptr)) {
+                    LocalFree(wide);
+                    return 1;
+                }
+                argv[i + 1] = encoded.data();
+            }
+            i += 2;
         }
         LocalFree(wide);
     }

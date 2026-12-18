@@ -166,7 +166,7 @@ std::string_view ICSExporterTool::name() const noexcept {
 
 std::string_view ICSExporterTool::description() const noexcept {
     return "Export study schedule to an RFC 5545 .ics calendar file. "
-           "Input JSON: {\"output_path\":\"...\",\"source\":\"proposal\",\"search_query\":\"...\"} "
+           "Input JSON: {\"output_path\":\"...\",\"source\":\"proposal\",\"scope\":\"all|fixed_events|study_sessions\",\"search_query\":\"...\"} "
            "or {\"output_path\":\"...\",\"events\":[{\"summary\":\"...\",\"start_utc\":\"...\",\"end_utc\":\"...\"}]}.";
 }
 
@@ -187,7 +187,26 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
         if (customPath.find("..") != std::string::npos) {
             return {false, "Error: Path traversal ('..') is not allowed in output_path."};
         }
-        outPath = customPath;
+        const std::filesystem::path requested(
+            std::u8string_view(reinterpret_cast<const char8_t*>(customPath.data()), customPath.size()));
+        const std::filesystem::path workspaceRoot = defaultOutputPath_.has_parent_path()
+            ? defaultOutputPath_.parent_path()
+            : std::filesystem::current_path();
+        const std::filesystem::path resolved = requested.is_absolute()
+            ? requested
+            : (workspaceRoot / requested);
+
+        std::error_code ec;
+        const auto canonRoot = std::filesystem::weakly_canonical(workspaceRoot, ec);
+        const auto canonTarget = std::filesystem::weakly_canonical(resolved, ec);
+        if (ec || canonRoot.empty() || canonTarget.empty()) {
+            return {false, "Error: Could not validate output_path against workspace."};
+        }
+        const auto rel = canonTarget.lexically_relative(canonRoot);
+        if (rel.empty() || rel.is_absolute() || *rel.begin() == std::filesystem::path("..")) {
+            return {false, "Error: ICS output_path must remain inside workspace."};
+        }
+        outPath = resolved;
     }
 
     const std::string source = trim(payload.value("source", ""));
@@ -207,45 +226,80 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
         std::vector<std::string> sharedLinks;
         collectLinksFromJson(payload, webSearchTool_.get(), sharedLinks);
 
-        std::size_t index = 0;
-        for (const StudySession& session : proposal.proposedSchedule.studySessions) {
-            if (session.status != SessionStatus::Planned || !session.time.isValid()) {
-                continue;
-            }
-            ++index;
+        const std::string scope = trim(payload.value("scope", "study_sessions"));
+        if (scope != "all" && scope != "confirmed" && scope != "fixed_events" && scope != "study_sessions") {
+            return {false, "Error: Invalid scope. Expected one of: all, fixed_events, study_sessions."};
+        }
+        const bool includeFixed = (scope == "all" || scope == "confirmed" || scope == "fixed_events");
+        const bool includeStudy = (scope == "all" || scope == "confirmed" || scope == "study_sessions");
 
-            std::string summary = session.taskId;
-            std::string fullDesc = "Task ID: " + session.taskId;
-            if (taskRepository_ != nullptr) {
-                if (const auto taskOpt = taskRepository_->findById(session.taskId); taskOpt.has_value()) {
-                    summary = taskOpt->courseId.empty()
-                        ? taskOpt->title
-                        : ("[" + taskOpt->courseId + "] " + taskOpt->title);
-                    fullDesc = "Task: " + taskOpt->title + " (" + taskOpt->id + ")";
-                    if (!taskOpt->courseId.empty()) {
-                        fullDesc += "\nMon hoc: " + taskOpt->courseId;
+        if (includeFixed) {
+            std::size_t feIndex = 0;
+            for (const FixedEvent& fe : proposal.proposedSchedule.fixedEvents) {
+                if (!fe.time.isValid()) continue;
+                ++feIndex;
+                const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(
+                    fe.time.end - fe.time.start).count();
+                std::string fullDesc = "Lich co dinh: " + fe.title
+                    + "\nThoi luong: " + std::to_string(minutes) + " phut (GMT+7)";
+                appendReferenceLinks(fullDesc, sharedLinks);
+                std::string uid = fe.id.empty()
+                    ? ("fixed-" + std::to_string(feIndex) + "@eduschedule.agent")
+                    : ("fixed-" + fe.id + "@eduschedule.agent");
+                events.push_back(IcsEvent{
+                    std::move(uid),
+                    "[Lich co dinh] " + fe.title,
+                    std::move(fullDesc),
+                    fe.time
+                });
+            }
+        }
+
+        if (includeStudy) {
+            std::size_t index = 0;
+            for (const StudySession& session : proposal.proposedSchedule.studySessions) {
+                const bool exportable = (scope == "all" || scope == "confirmed")
+                    ? (session.status == SessionStatus::Planned || session.status == SessionStatus::Completed)
+                    : (session.status == SessionStatus::Planned);
+                if (!exportable || !session.time.isValid()) {
+                    continue;
+                }
+                ++index;
+
+                std::string summary = session.taskId;
+                std::string fullDesc = "Task ID: " + session.taskId;
+                if (taskRepository_ != nullptr) {
+                    if (const auto taskOpt = taskRepository_->findById(session.taskId); taskOpt.has_value()) {
+                        summary = taskOpt->courseId.empty()
+                            ? taskOpt->title
+                            : ("[" + taskOpt->courseId + "] " + taskOpt->title);
+                        fullDesc = "Task: " + taskOpt->title + " (" + taskOpt->id + ")";
+                        if (!taskOpt->courseId.empty()) {
+                            fullDesc += "\nMon hoc: " + taskOpt->courseId;
+                        }
                     }
                 }
+                const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(
+                    session.time.end - session.time.start).count();
+                fullDesc += "\nThoi luong: " + std::to_string(minutes) + " phut";
+                if (session.isLocked) fullDesc += "\nTrang thai: Da khoa (Locked)";
+                appendReferenceLinks(fullDesc, sharedLinks);
+
+                std::string uid = session.id.empty()
+                    ? ("session-" + std::to_string(index) + "@eduschedule.agent")
+                    : (session.id + "@eduschedule.agent");
+
+                events.push_back(IcsEvent{
+                    std::move(uid),
+                    std::move(summary),
+                    std::move(fullDesc),
+                    session.time
+                });
             }
-            const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(
-                session.time.end - session.time.start).count();
-            fullDesc += "\nThoi luong: " + std::to_string(minutes) + " phut";
-            appendReferenceLinks(fullDesc, sharedLinks);
-
-            std::string uid = session.id.empty()
-                ? ("session-" + std::to_string(index) + "@eduschedule.agent")
-                : (session.id + "@eduschedule.agent");
-
-            events.push_back(IcsEvent{
-                std::move(uid),
-                std::move(summary),
-                std::move(fullDesc),
-                session.time
-            });
         }
 
         if (events.empty()) {
-            return {false, "Error: Schedule proposal contains no valid Planned study sessions."};
+            return {false, "Error: Schedule proposal contains no valid events for requested scope '" + scope + "'."};
         }
     } else {
         if (!payload.contains("events") || !payload["events"].is_array() || payload["events"].empty()) {

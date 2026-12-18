@@ -67,6 +67,16 @@ public:
     void setErrorMessage(std::string error) { errorMessage_ = std::move(error); }
     [[nodiscard]] const std::string& getErrorMessage() const noexcept { return errorMessage_; }
 
+    void setStopReason(std::string reason) { stopReason_ = std::move(reason); }
+    [[nodiscard]] const std::string& getStopReason() const noexcept { return stopReason_; }
+
+    void setErrorClassification(std::string classification) {
+        errorClassification_ = std::move(classification);
+    }
+    [[nodiscard]] const std::string& getErrorClassification() const noexcept {
+        return errorClassification_;
+    }
+
     void addStep(Step step);
 
     [[nodiscard]] const std::vector<Step>& getSteps() const noexcept { return steps_; }
@@ -89,6 +99,8 @@ private:
     long long totalTimeMs_ = 0;
     std::string finalAnswer_;
     std::string errorMessage_;
+    std::string stopReason_;
+    std::string errorClassification_;
     std::vector<Step> steps_;
 };
 
@@ -110,6 +122,9 @@ public:
 
     // Escape các ký tự đặc biệt (\, ;, ,, xuống dòng) trong trường TEXT theo chuẩn RFC 5545
     [[nodiscard]] static std::string escapeText(std::string_view text);
+
+    // Gấp dòng chuẩn RFC 5545 §3.1 (tối đa 75 octets/dòng, không cắt giữa code point UTF-8)
+    [[nodiscard]] static std::string foldLine(std::string_view line);
 
     // Sinh nội dung chuỗi .ics hoàn chỉnh (dùng CRLF \r\n và C++20 std::format)
     [[nodiscard]] static std::string toIcsString(

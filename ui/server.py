@@ -208,7 +208,7 @@ class AppRuntime:
     def _cpp_env(self) -> dict[str, str]:
         env = dict(os.environ)
         msys_bin = r"C:\msys64\ucrt64\bin"
-        if os.name == "nt" and os.path.isdir(msys_bin) and msys_bin.lower() not in env.get("PATH", "").lower():
+        if os.name == "nt" and os.path.isdir(msys_bin):
             env["PATH"] = msys_bin + ";" + env.get("PATH", "")
         ca = detect_ca_bundle()
         if ca:
@@ -225,9 +225,9 @@ class AppRuntime:
             env.pop("EDUSCHEDULE_API_PASSWORD", None)
         return env
 
-    def call_cpp_api(self, payload: dict, timeout_sec: int = 180) -> dict:
+    def call_cpp_api(self, payload: dict, timeout_sec: int = 180, *, dataset: str | None = None) -> dict:
         with self.lock:
-            db_path = self.db_path_for()
+            db_path = self.db_path_for(dataset)
             req = dict(payload)
             if "llm" not in req:
                 req["llm"] = {
@@ -347,12 +347,14 @@ class AppRuntime:
         with self.lock:
             if dataset not in ("primary", "demo_scheduling", "demo_recovery"):
                 raise ValueError("Dataset không hợp lệ.")
-            self.dataset = dataset
-            self.pending_proposal = None
             db = self.db_path_for(dataset)
             if dataset != "primary" and (reseed or not db.is_file() or db.stat().st_size == 0):
                 scenario = "recovery" if dataset == "demo_recovery" else "scheduling"
-                self.call_cpp_api({"op": "seed_demo", "scenario": scenario})
+                result = self.call_cpp_api({"op": "seed_demo", "scenario": scenario}, dataset=dataset)
+                if not result.get("ok"):
+                    return result
+            self.dataset = dataset
+            self.pending_proposal = None
             return self.full_state()
 
     def full_state(self) -> dict:
