@@ -681,10 +681,9 @@ int run_api_application(int argc, char* argv[]) {
                     if (it.value().is_string()) recLinks[it.key()] = it.value().get<std::string>();
                 }
             }
-            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks)) {
+            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks, win)) {
                 return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Loi giao dich SQLite khi luu lich (da rollback)."}}, 0);
             }
-            (void)repo->saveStudyWindow(win);
             const auto readBack = repo->loadConfirmedSchedule();
             return emit({
                 {"ok", true},
@@ -919,7 +918,9 @@ int run_api_application(int argc, char* argv[]) {
 
         if (op == "seed_demo") {
             const std::string scenario = req.value("scenario", "scheduling");
-            repo->clear();
+            std::vector<Task> tasks;
+            Schedule sch;
+            DailyStudyWindow window;
             const auto vnToday = floor<days>(now + hours{7});
             const TimePoint base08 = TimePoint{vnToday.time_since_epoch()} + days{1} + hours{8} - hours{7};
             auto mk = [](std::string id, std::string title, std::string cid, Priority prio,
@@ -932,29 +933,26 @@ int run_api_application(int argc, char* argv[]) {
             };
 
             if (scenario == "recovery") {
-                (void)repo->add(mk("T_UML", "Thiết kế Class Diagram & Sequence UML", "CSC10003", Priority::High, TaskStatus::InProgress, 90, 90, base08 + hours{6}, {}));
-                (void)repo->add(mk("T_CODE", "Cài đặt Scheduler & Unit Tests C++", "CSC10003", Priority::High, TaskStatus::Todo, 120, 90, base08 + days{1} + hours{12}, {"T_UML"}));
-                (void)repo->add(mk("T_DSA", "Ôn tập Cây nhị phân & Đồ thị", "CSC10004", Priority::Mid, TaskStatus::Todo, 90, 90, base08 + days{2} + hours{12}, {}));
+                tasks.push_back(mk("T_UML", "Thiết kế Class Diagram & Sequence UML", "CSC10003", Priority::High, TaskStatus::InProgress, 90, 90, base08 + hours{6}, {}));
+                tasks.push_back(mk("T_CODE", "Cài đặt Scheduler & Unit Tests C++", "CSC10003", Priority::High, TaskStatus::Todo, 120, 90, base08 + days{1} + hours{12}, {"T_UML"}));
+                tasks.push_back(mk("T_DSA", "Ôn tập Cây nhị phân & Đồ thị", "CSC10004", Priority::Mid, TaskStatus::Todo, 90, 90, base08 + days{2} + hours{12}, {}));
 
-                Schedule sch;
                 sch.fixedEvents.push_back({"FE_OOP", "Giờ Lý thuyết OOP (F203)", {base08 + hours{1}, base08 + hours{3}}});
                 sch.fixedEvents.push_back({"FE_LAB", "Thực hành CSDL (PM_D202)", {base08 + hours{6}, base08 + hours{8}}});
                 sch.studySessions.push_back({"S_UML_LOCKED", "T_UML", {base08 + hours{3}, base08 + hours{4} + minutes{30}}, true, SessionStatus::Planned});
                 sch.studySessions.push_back({"S_CODE_MISSED", "T_CODE", {base08 - days{1} + hours{11}, base08 - days{1} + hours{12} + minutes{30}}, false, SessionStatus::Missed});
-                (void)repo->saveConfirmedScheduleAtomic(sch);
-                DailyStudyWindow w; w.start = hours{8}; w.end = hours{22}; w.utcOffset = hours{7}; w.maxDailyStudyMinutes = minutes{240};
-                (void)repo->saveStudyWindow(w);
+                window.maxDailyStudyMinutes = minutes{240};
             } else {
-                (void)repo->add(mk("T_OOP_PROJ", "Đồ án OOP — Kiến trúc & C++23/26", "CSC10003", Priority::High, TaskStatus::Todo, 180, 180, base08 + days{4} + hours{12}, {}));
-                (void)repo->add(mk("T_DSA_HW", "Bài tập DSA — Đồ thị & Topo Sort", "CSC10004", Priority::High, TaskStatus::Todo, 120, 120, base08 + days{2} + hours{12}, {}));
-                (void)repo->add(mk("T_DM_REV", "Ôn tập Toán rời rạc", "MTH00041", Priority::Mid, TaskStatus::Todo, 120, 120, base08 + days{3} + hours{12}, {"T_DSA_HW"}));
+                tasks.push_back(mk("T_OOP_PROJ", "Đồ án OOP — Kiến trúc & C++23/26", "CSC10003", Priority::High, TaskStatus::Todo, 180, 180, base08 + days{4} + hours{12}, {}));
+                tasks.push_back(mk("T_DSA_HW", "Bài tập DSA — Đồ thị & Topo Sort", "CSC10004", Priority::High, TaskStatus::Todo, 120, 120, base08 + days{2} + hours{12}, {}));
+                tasks.push_back(mk("T_DM_REV", "Ôn tập Toán rời rạc", "MTH00041", Priority::Mid, TaskStatus::Todo, 120, 120, base08 + days{3} + hours{12}, {"T_DSA_HW"}));
 
-                Schedule sch;
                 sch.fixedEvents.push_back({"FE_LEC1", "Lý thuyết Lập trình HDT", {base08, base08 + hours{2}}});
                 sch.fixedEvents.push_back({"FE_LEC2", "Thực hành Cấu trúc dữ liệu", {base08 + days{1} + hours{5}, base08 + days{1} + hours{7}}});
-                (void)repo->saveConfirmedScheduleAtomic(sch);
-                DailyStudyWindow w; w.start = hours{8}; w.end = hours{22}; w.utcOffset = hours{7}; w.maxDailyStudyMinutes = minutes{180};
-                (void)repo->saveStudyWindow(w);
+                window.maxDailyStudyMinutes = minutes{180};
+            }
+            if (!repo->replaceDemoData(tasks, sch, window)) {
+                return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Khong the luu du lieu demo."}}, 0);
             }
             return emit({{"ok", true}, {"scenario", scenario}}, 0);
         }
