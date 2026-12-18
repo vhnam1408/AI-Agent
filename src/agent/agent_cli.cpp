@@ -1,4 +1,5 @@
 #include "agent/agent_cli.h"
+#include "repo_path.h"
 #include "agent/agent_loop.h"
 #include "agent/ToolRegistry.h"
 #include "agent/SkillLoader.h"
@@ -207,19 +208,9 @@ public:
 
 // Tìm skills/ cạnh source root hoặc cạnh executable, không dựa vào cwd của demo.
 std::filesystem::path find_skills_directory(const char* executable) {
-    std::error_code error;
-    auto directory = std::filesystem::absolute(executable, error).parent_path();
-    if (error) directory = std::filesystem::current_path();
-    const auto fallback = directory / "skills";
-    while (!directory.empty()) {
-        if (std::filesystem::is_directory(directory / "skills", error)) {
-            return directory / "skills";
-        }
-        const auto parent = directory.parent_path();
-        if (parent == directory) break;
-        directory = parent;
-    }
-    return fallback; // R08 trả tập rỗng khi thư mục không tồn tại.
+    return find_repo_resource(executable, "skills", true,
+                              std::filesystem::path(__FILE__).parent_path(),
+                              RepoPathFallback::ExecutableDirectory);
 }
 
 } // namespace

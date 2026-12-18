@@ -332,6 +332,9 @@ if(BUILD_TESTING)
         src/tools/web_search_tool.cpp
     )
     target_link_libraries(web_search_tool_test PRIVATE CURL::libcurl)
+    if(WIN32)
+        target_link_libraries(web_search_tool_test PRIVATE ws2_32)
+    endif()
     add_test(NAME web_search_tool COMMAND web_search_tool_test)
 
     add_executable(ics_exporter_tool_test

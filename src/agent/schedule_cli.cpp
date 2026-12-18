@@ -1,4 +1,5 @@
 #include "agent/agent_cli.h"
+#include "repo_path.h"
 #include "agent/agent_loop.h"
 #include "agent/deadline_confirmation.h"
 #include "agent/SkillLoader.h"
@@ -197,14 +198,9 @@ Json confirmation_json(const DeadlineConfirmationRequest& request) {
 }
 
 std::filesystem::path skills_path(const char* executable) {
-    auto directory = std::filesystem::absolute(executable).parent_path();
-    while (!directory.empty()) {
-        if (std::filesystem::is_directory(directory / "skills")) return directory / "skills";
-        const auto parent = directory.parent_path();
-        if (parent == directory) break;
-        directory = parent;
-    }
-    return "skills";
+    return find_repo_resource(executable, "skills", true,
+                              std::filesystem::path(__FILE__).parent_path(),
+                              RepoPathFallback::Relative);
 }
 
 // Schema mô tả đúng command public của Tool 6/7, không đổi implementation của Huy.
