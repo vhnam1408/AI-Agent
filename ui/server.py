@@ -569,7 +569,10 @@ def make_handler(rt: AppRuntime):
                         return self._send_json({"ok": False, "error": "Vui lòng nhập nội dung câu hỏi."}, 400)
                     with rt.lock:
                         rt.chat_history.append({"role": "user", "content": goal, "ts": int(time.time())})
-                    res = rt.call_cpp_api({"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))})
+                    if body.get("search_web") is True:
+                        res = rt.call_cpp_api({"op": "web_search", "query": goal}, timeout_sec=15)
+                    else:
+                        res = rt.call_cpp_api({"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))})
                     with rt.lock:
                         rt.last_monitor = {
                             "backend": res.get("backend", rt.backend_mode),
@@ -603,6 +606,7 @@ def make_handler(rt: AppRuntime):
                             rt.chat_history.append({
                                 "role": "error",
                                 "content": res.get("error") or res.get("answer") or "Không thể kết nối tới Trợ lý AI.",
+                                "error_code": res.get("error_code"),
                                 "ts": int(time.time()),
                             })
                     return self._send_json(res)

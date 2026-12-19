@@ -1,0 +1,649 @@
+UpdateCTestConfiguration  from :E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/DartConfiguration.tcl
+Parse Config file:E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/DartConfiguration.tcl
+Test project E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: task17_unit
+
+1: Test command: E:\AntiGravity\AI_AGENT_REAL\build\t05-checkout\build\t05-deadline\deadline_extractor_test.exe "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/tests/deadline_extractor" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/unit_results.json"
+1: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline
+1: Test timeout computed to be: 180
+1: {
+1:   "cases": [
+1:     {
+1:       "name": "complete_deadline_and_utc",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "mock_interface_and_metadata",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "multiple_deadlines_and_courses",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "no_deadline",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_year_no_clock_fallback",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "explicit_year_context_2025",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "weekday_conflict_with_2026_context",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "date_only_not_midnight",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "relative_date_stays_unresolved",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_ambiguous_date_31/02/2026",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_ambiguous_date_29/02/2025",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_ambiguous_date_31/02",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_ambiguous_date_24/13/2026",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_ambiguous_date_24/10/26",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "leap_year_2024",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "iso_date_utc_rollover",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "literal_vietnamese_date",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "not_submission_class",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "not_submission_exam",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "not_submission_assigned",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "not_submission_other",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "only_timetable_no_tasks",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "submission_marker_required",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_course_title",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "ungrounded_evidence",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invented_year_not_in_quote",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invented_course",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "images_forwarded_and_unverified_not_deadline",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "evidence_and_source_owned",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "explicit_offset",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "utc_word",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "utc_z",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "timezone_or_time_conflict_UTC+7",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "timezone_or_time_conflict_+15:00",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "timezone_or_time_conflict_PST",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "timezone_or_time_conflict_23:00",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "timezone_or_time_conflict_Asia/Tokyo",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_unsupported_clock_24:00",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_unsupported_clock_12:61",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_unsupported_clock_23:59:60",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_unsupported_clock_23:59:12.5",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_or_unsupported_clock_23:59 KST",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "worded_weekday_mismatch",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_printed_weekday",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "unsupported_default_timezone",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "different_dates_in_same_quote",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "same_work_conflicting_occurrences",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_clock_is_not_conflicting_clock",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "equivalent_explicit_offsets_not_conflicting",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "llm_error_preserved",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "truncated_response_rejected",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_json_{bad",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_json_",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_json_{\"items\":[],\"items\":[]}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_[]",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_{\"items\":null}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_{\"items\":[{}]}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_{\"tool_name\":\"task_lookup\",\"arguments\":{}}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_{\"message\":{\"tool_calls\":[]}}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_schema_{\"items\":[],\"extra\":1}",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_kind",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_course",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_title",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_date_text",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_location",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "missing_key_evidence",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "wrong_field_type",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "unknown_kind",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "empty_evidence",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "too_many_items",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "response_limit",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "empty_source_before_llm",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_base64_before_llm",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "invalid_year_before_llm",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "markdown_fence",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "repository_input_fixture_without_year",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "printed_time_cannot_be_dropped_from_date_text",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "null_date_text_cannot_hide_printed_time",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "no_source_time_is_not_model_omission",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "captured_model_response_requires_course_in_evidence",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "captured_weekday_response_also_reports_lost_clocks",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "visual_weekday_context_can_be_kept_without_absolute_date",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "online_submission_location_is_preserved",
+1:       "status": "PASS"
+1:     },
+1:     {
+1:       "name": "location_is_never_autofilled_after_model_response",
+1:       "status": "PASS"
+1:     }
+1:   ],
+1:   "failed": 0,
+1:   "passed": 84
+1: }
+1/4 Test #1: task17_unit ......................   Passed    0.48 sec
+test 2
+    Start 2: task17_http_integration
+
+2: Test command: "C:\Program Files\Python312\python.exe" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/tests/deadline_extractor/deadline_http_test.py" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/deadline_extractor_probe.exe" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/tests/fixtures/deadline_extractor" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/http_results.json"
+2: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline
+2: Test timeout computed to be: 180
+2: {
+2:   "passed": 8,
+2:   "failed": 0,
+2:   "cases": [
+2:     {
+2:       "name": "real_client_extractor_http",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "bad-json",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "tool-json",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "truncated",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "http-error",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "missing_year_real_client",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "printed_clock_omission_real_client",
+2:       "status": "PASS"
+2:     },
+2:     {
+2:       "name": "online_location_real_client",
+2:       "status": "PASS"
+2:     }
+2:   ]
+2: }
+2/4 Test #2: task17_http_integration ..........   Passed    1.86 sec
+test 3
+    Start 3: task17_live_criteria
+
+3: Test command: "C:\Program Files\Python312\python.exe" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/tests/deadline_extractor/live_result_checks_test.py" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/criteria_results.json"
+3: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline
+3: Test timeout computed to be: 180
+3: {
+3:   "passed": 14,
+3:   "failed": 0,
+3:   "cases": [
+3:     {
+3:       "name": "accept_synthetic_complete_text",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "accept_captured_missing_year_text",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "accept_synthetic_conflict_with_clocks_retained",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "accept_synthetic_vision_without_deadlines",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "accept_source_newlines_lf",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "accept_source_newlines_crlf",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_changed_source_content",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_changed_source_whitespace",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_captured_incomplete_evidence",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_captured_weekday_pass_that_lost_clocks",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_captured_room_labels",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_captured_lms_omission_missing_year",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_captured_lms_omission_weekday_conflict",
+3:       "status": "PASS"
+3:     },
+3:     {
+3:       "name": "reject_postprocessed_room",
+3:       "status": "PASS"
+3:     }
+3:   ]
+3: }
+3/4 Test #3: task17_live_criteria .............   Passed    0.29 sec
+test 4
+    Start 4: task21_unit
+
+4: Test command: E:\AntiGravity\AI_AGENT_REAL\build\t05-checkout\build\t05-deadline\deadline_confirmation_test.exe "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline/task21_unit_results.json"
+4: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/t05-deadline
+4: Test timeout computed to be: 180
+4: {
+4:   "cases": [
+4:     {
+4:       "name": "valid_submission_preserves_utc",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_year",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_day",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_month",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_time",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "impossible_date",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "weekday_mismatch",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "relative_week",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "relative_month",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "abbreviated_year",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "conflicting_dates",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "conflicting_times",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "unsupported_timezone",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "invalid_time",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "iso_day_keeps_both_digits_when_model_truncates_date_text",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "relative_text_alongside_absolute_date_is_not_auto_selected",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "truncated_source_evidence_requires_full_timestamp_and_verification",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "source_context_stays_on_quoted_lines_and_ignores_blank_margins",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "repeated_quote_does_not_hide_ambiguous_occurrence",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_year_confirmation_preserves_original_and_provenance",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "partial_replies_accumulate_without_filling_clock",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "full_reply_resolves_invalid_date_without_rewriting_invalid_source",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "wrong_weekday_remains_pending_until_explicitly_corrected",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "unverified_image_requires_human_verification",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "ungrounded_evidence_requires_separate_verification",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "conflicting_items_require_full_time_and_explicit_selection",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "wrong_identity_stale_revision_and_implicit_reply_do_not_mutate",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "invalid_confirmation_ranges_and_calendar_never_create_timepoint",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "missing_offset_no_named_timezone_fallback_and_zero_is_explicit",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "invalid_source_offset_does_not_become_a_valid_default_offset",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "metadata_required_and_user_fields_kept_separately",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "source_without_submission_marker_requires_explicit_verification",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "non_submission_exam",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "non_submission_class",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "non_submission_assigned",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "non_submission_other",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "invalid_correction_revokes_previous_confirmed_deadline",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "partial_dates_with_different_offsets_are_not_forced_into_conflict",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "replay_ignores_forged_cached_item_and_rejects_bad_raw_or_index",
+4:       "status": "PASS"
+4:     },
+4:     {
+4:       "name": "mock_extraction_then_confirmation_does_not_call_llm_again",
+4:       "status": "PASS"
+4:     }
+4:   ],
+4:   "failed": 0,
+4:   "passed": 40
+4: }
+4/4 Test #4: task21_unit ......................   Passed    0.51 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   3.17 sec

@@ -89,6 +89,12 @@ int main() {
         check(okUpdate && sameTask(repo.findById("T2"), updated), "update() cập nhật dữ liệu chính xác");
         check(!repo.update(Task{"GHOST", "", "", std::nullopt, 30, 30, Priority::Mid, TaskStatus::Todo, {}}), "update() từ chối ID lạ");
 
+        Task dependent = updated;
+        dependent.dependencies = {"T3"};
+        check(repo.update(dependent), "Có thể lưu nhiệm vụ phụ thuộc T3");
+        check(!repo.remove("T3") && sameTask(repo.findById("T2"), dependent) && repo.exists("T3"),
+              "T05: chặn xóa task còn được tham chiếu và giữ nguyên quan hệ phụ thuộc");
+        check(repo.update(updated), "Có thể bỏ phụ thuộc T3");
         const bool okRemove = repo.remove("T3");
         const bool okRemoveAgain = !repo.remove("T3");
         check(okRemove && okRemoveAgain && repo.count() == 2, "remove() xóa đúng Task");

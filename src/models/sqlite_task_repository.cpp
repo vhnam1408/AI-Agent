@@ -345,7 +345,15 @@ bool SqliteTaskRepository::update(const Task& task) {
 bool SqliteTaskRepository::remove(std::string_view id) {
     if (!db_ || id.empty()) return false;
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(db_.get(), "DELETE FROM tasks WHERE task_id = ?1;", -1, &raw, nullptr) != SQLITE_OK) {
+    const char* sql = R"SQL(
+        DELETE FROM tasks WHERE task_id = ?1 AND NOT EXISTS (
+            SELECT 1 FROM tasks AS dependent,
+                json_each(CASE WHEN json_valid(dependent.dependencies_json)
+                               THEN dependent.dependencies_json ELSE '[]' END) AS dependency
+            WHERE dependent.task_id <> ?1 AND dependency.type = 'text' AND dependency.value = ?1
+        );
+    )SQL";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtPtr stmt(raw);

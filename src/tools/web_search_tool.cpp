@@ -367,6 +367,10 @@ std::string_view WebSearchTool::name() const noexcept {
 }
 
 std::string_view WebSearchTool::description() const noexcept {
+    if (mockJsonPath_.empty()) {
+        return "Search for live study references via DuckDuckGo Instant Answer API. "
+               "Input: plain query or JSON {\"query\": \"...\", \"limit\": 3}.";
+    }
     return "Search study references via DuckDuckGo Instant Answer API (or compatible JSON endpoint) "
            "with offline mock JSON fallback. Input: plain query or JSON {\"query\": \"...\", \"limit\": 3}.";
 }
@@ -441,7 +445,7 @@ ToolResult WebSearchTool::execute(std::string_view input) {
     }
 
     // Bước 2: Dự phòng đọc Mock JSON (chỉ trả tài liệu liên quan tới truy vấn)
-    if (results.empty()) {
+    if (results.empty() && !mockJsonPath_.empty()) {
         const std::string mockRaw = readMockFile(mockJsonPath_);
         if (!mockRaw.empty()) {
             const auto mockJson = nlohmann::json::parse(mockRaw, nullptr, false);
