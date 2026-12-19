@@ -404,8 +404,6 @@ if(BUILD_TESTING)
 
     add_executable(core02_skill_loader_registry_test
         tests/core02_skill_loader_registry_test.cpp
-        src/agent/SkillLoader.cpp
-        src/agent/tool_registry.cpp
         src/models/Task.cpp
         src/models/TaskRepository.cpp
         src/tools/file_tool.cpp
@@ -414,11 +412,45 @@ if(BUILD_TESTING)
         src/tools/task_decomposer.cpp
         src/tools/dependency_dag.cpp
     )
-    target_include_directories(core02_skill_loader_registry_test PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
+    target_link_libraries(core02_skill_loader_registry_test PRIVATE agent_core)
     add_test(NAME core02_skill_loader_registry COMMAND core02_skill_loader_registry_test)
+
+    # R14: 4 benchmark dễ (tính, đọc, ghi, thời gian) + 5 core tools & 3 loại mở rộng trên ToolRegistry thật.
+    if(SQLite3_FOUND)
+        add_executable(r14_easy_benchmarks_and_tools_test
+            tests/r14_easy_benchmarks_and_tools_test.cpp
+            src/harness/trajectory.cpp
+            src/models/Task.cpp
+            src/models/TaskRepository.cpp
+            src/tools/exec_tool.cpp
+            src/tools/file_tool.cpp
+            src/tools/web_search_tool.cpp
+            src/tools/memory_tool.cpp
+            src/tools/calculator_tool.cpp
+            src/tools/TaskLookupTool.cpp
+            src/tools/task_management_tool.cpp
+            src/tools/task_decomposer.cpp
+            src/tools/ics_exporter_tool.cpp
+        )
+        target_link_libraries(r14_easy_benchmarks_and_tools_test PRIVATE
+            agent_core
+            scheduler_core
+            CURL::libcurl
+        )
+        if(TARGET SQLite3::SQLite3)
+            target_link_libraries(r14_easy_benchmarks_and_tools_test PRIVATE SQLite3::SQLite3)
+        elseif(TARGET SQLite::SQLite3)
+            target_link_libraries(r14_easy_benchmarks_and_tools_test PRIVATE SQLite::SQLite3)
+        endif()
+        if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            target_link_libraries(r14_easy_benchmarks_and_tools_test PRIVATE stdc++exp)
+        endif()
+        add_test(
+            NAME r14_easy_benchmarks_and_tools
+            COMMAND r14_easy_benchmarks_and_tools_test
+            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+        )
+    endif()
 
     add_executable(ollama_client_smoke_test
         tests/ollama_client_smoke_test.cpp
