@@ -37,6 +37,7 @@
 #include <iostream>
 #include <memory>
 #include <queue>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -64,6 +65,14 @@ void writeTextFile(const std::filesystem::path& path, const std::string& content
     std::ofstream out(path, std::ios::out | std::ios::trunc);
     check(out.is_open(), "Cannot write file: " + path.string());
     out << content;
+}
+
+std::set<std::string> listSandboxEntries(const std::filesystem::path& dir) {
+    std::set<std::string> entries;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
+        entries.insert(std::filesystem::relative(entry.path(), dir).generic_string());
+    }
+    return entries;
 }
 
 #if !EDU_HAS_CURL
@@ -268,7 +277,7 @@ void testFourEasyBenchmarksWithOracle(const std::filesystem::path& tempRoot) {
     HarnessRunner runner1(env, functionalEval, trajectoryDir);
     const auto res1 = runner1.runTask(agent, entries[0].task, "mock-r14");
     check(verifyEasyOracle(res1, entries[0], sandboxDir), "task_001 oracle failed");
-    std::cout << "  ✓ task_001 (compute): PASSED + oracle verified (result.txt = 255)\n";
+    std::cout << "  ✓ S01 / task_001 (compute): PASSED + oracle verified (result.txt = 255)\n";
 
     // 2. task_002 (Đọc): read_file("syllabus_oop.txt")
     llm->setScript({
@@ -278,7 +287,7 @@ void testFourEasyBenchmarksWithOracle(const std::filesystem::path& tempRoot) {
     HarnessRunner runner2(env, keywordEval, trajectoryDir);
     const auto res2 = runner2.runTask(agent, entries[1].task, "mock-r14");
     check(verifyEasyOracle(res2, entries[1], sandboxDir), "task_002 oracle failed");
-    std::cout << "  ✓ task_002 (read): PASSED + oracle verified (CSC10003, 4)\n";
+    std::cout << "  ✓ S02 / task_002 (read): PASSED + oracle verified (CSC10003, 4)\n";
 
     // 3. task_003 (Ghi): write_file("study_plan.txt", ...)
     llm->setScript({
@@ -288,7 +297,7 @@ void testFourEasyBenchmarksWithOracle(const std::filesystem::path& tempRoot) {
     HarnessRunner runner3(env, functionalEval, trajectoryDir);
     const auto res3 = runner3.runTask(agent, entries[2].task, "mock-r14");
     check(verifyEasyOracle(res3, entries[2], sandboxDir), "task_003 oracle failed");
-    std::cout << "  ✓ task_003 (write): PASSED + oracle verified (study_plan.txt)\n";
+    std::cout << "  ✓ S03 / task_003 (write): PASSED + oracle verified (study_plan.txt)\n";
 
     // 4. task_004 (Thời gian): calculator("adjusted_minutes(240, 1.25)")
     llm->setScript({
@@ -298,7 +307,7 @@ void testFourEasyBenchmarksWithOracle(const std::filesystem::path& tempRoot) {
     HarnessRunner runner4(env, keywordEval, trajectoryDir);
     const auto res4 = runner4.runTask(agent, entries[3].task, "mock-r14");
     check(verifyEasyOracle(res4, entries[3], sandboxDir), "task_004 oracle failed");
-    std::cout << "  ✓ task_004 (time): PASSED + oracle verified (300 minutes)\n";
+    std::cout << "  ✓ S04 / task_004 (time): PASSED + oracle verified (300 minutes)\n";
 
     // 5. Ca đối chứng lỗi A: Trả lời đúng chữ nhưng không tạo file -> Oracle phải trượt!
     std::filesystem::remove(sandboxDir / "study_plan.txt");
@@ -406,8 +415,21 @@ void testAll5CoreAnd3ExtensionToolsOnRealRegistry(const std::filesystem::path& t
 
     // 1. Core 1: exec
     check(registry.execute("exec", R"({"command":"workspace_info"})").success, "exec workspace_info failed");
-    check(!registry.execute("exec", R"({"command":"rm","args":["-rf","/"]})").success, "exec must reject non-allowlisted command");
-    std::cout << "  ✓ Core 1 (exec): pass + failure case\n";
+    const auto execEntriesBefore = listSandboxEntries(sandboxDir);
+    const auto rmRes = registry.execute("exec", R"({"command":"rm","args":["-rf","/"]})");
+    check(!rmRes.success, "exec must reject non-allowlisted command rm");
+    const auto cmdRes = registry.execute("exec", R"({"command":"cmd","args":["/c","echo junk > junk.txt"]})");
+    check(!cmdRes.success, "exec must reject non-allowlisted command cmd");
+    const auto travExecRes = registry.execute("exec", R"({"command":"list_files","path":"../"})");
+    check(!travExecRes.success, "exec must reject path traversal");
+    const auto execEntriesAfter = listSandboxEntries(sandboxDir);
+    check(execEntriesAfter == execEntriesBefore && !std::filesystem::exists(sandboxDir / "junk.txt"),
+          "exec forbidden commands must not create any junk files in sandbox");
+    std::cout << "  ✓ Core 1 (exec): pass + forbidden commands blocked (rm: " << rmRes.message
+              << "; cmd: " << cmdRes.message
+              << "; entries_before=" << execEntriesBefore.size()
+              << ", entries_after=" << execEntriesAfter.size()
+              << ", junk_files_created=0)\n";
 
     // 2. Core 2: write_file / read_file
     check(registry.execute("write_file", R"({"path":"hello.txt","content":"AI-Agent R14"})").success, "write_file failed");
