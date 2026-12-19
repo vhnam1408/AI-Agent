@@ -229,14 +229,20 @@ std::vector<ClockTime> read_clock_candidates(const std::string& text) {
 // Đọc ngày từ nguồn; chỉ dùng reference_year khi bên gọi đã cung cấp rõ ràng.
 void read_calendar_date(ExtractedWorkItem& item, const ExtractionRequest& request) {
     auto& date_time = item.when;
-    const std::string source_date_text = item.date_text.value_or("");
     std::vector<DateParts> dates;
     // Thứ tự: ISO YYYY-MM-DD, D/M[/YYYY], ngày D tháng M [năm YYYY].
     const std::array<std::regex, 3> patterns{
-        std::regex(R"(\b([12][0-9]{3})-([0-9]{1,2})-([0-9]{1,2})(?=T|\b))"),
+        std::regex(R"(\b([12][0-9]{3})-([0-9]{2})-([0-9]{2})(?=T[0-9]|\b))"),
         std::regex(R"(\b([0-9]{1,2})/([0-9]{1,2})(?:/([0-9]{2,4}))?\b)"),
         std::regex(
             R"((?:ngày|Ngày)\s+([0-9]{1,2})\s+tháng\s+([0-9]{1,2})(?:\s+năm\s+([0-9]{2,4}))?)")};
+    const std::string reported_date = item.date_text.value_or("");
+    // A model may stop quoting halfway through the day. Recover the date only
+    // from a verbatim text quotation, and still check for competing dates in it.
+    const bool has_grounded_iso_date = request.source.text.find(item.evidence) != std::string::npos &&
+        item.evidence.find(reported_date) != std::string::npos &&
+        std::regex_search(item.evidence, patterns.front());
+    const std::string& source_date_text = has_grounded_iso_date ? item.evidence : reported_date;
     bool has_ambiguous_year = false;
     for (std::size_t format_index = 0; format_index < patterns.size(); ++format_index) {
         for (std::sregex_iterator match_iterator(source_date_text.begin(), source_date_text.end(),

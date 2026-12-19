@@ -560,8 +560,21 @@ int run_api_application(int argc, char* argv[]) {
 
         if (op == "task_delete") {
             const std::string id = req.at("task_id").get<std::string>();
-            if (!repo->remove(id)) {
+            if (!repo->exists(id)) {
                 return emit({{"ok", false}, {"error_code", "NOT_FOUND"}, {"error", "Khong tim thay nhiem vu de xoa: " + id}}, 0);
+            }
+            Json dependents = Json::array();
+            for (const auto& task : repo->findAll()) {
+                if (task.id != id && std::ranges::find(task.dependencies, id) != task.dependencies.end()) {
+                    dependents.push_back(task.title);
+                }
+            }
+            if (!dependents.empty()) {
+                return emit({{"ok", false}, {"error_code", "TASK_IN_USE"}, {"dependents", dependents},
+                             {"error", "Vui long go phu thuoc truoc khi xoa nhiem vu."}}, 0);
+            }
+            if (!repo->remove(id)) {
+                return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Khong the xoa nhiem vu."}}, 0);
             }
             return emit({{"ok", true}, {"deleted_id", id}}, 0);
         }
@@ -1062,11 +1075,22 @@ int run_api_application(int argc, char* argv[]) {
                     {"date_text", it.date_text.value_or("")},
                     {"evidence", it.evidence},
                     {"needs_confirmation", it.validity != ExtractionValidity::Valid || !effTime.has_value()},
+                    {"local_date", it.when.local_date ? Json(*it.when.local_date) : Json(nullptr)},
                     {"deadline_utc_seconds", effTime ? Json(tpToSec(*effTime)) : Json(nullptr)}
                 };
                 items.push_back(std::move(row));
             }
             return emit({{"ok", true}, {"source_id", extReq.source.id}, {"items", items}}, 0);
+        }
+
+        if (op == "web_search") {
+            CurlGlobalGuard curlGuard;
+            WebSearchTool search(std::filesystem::path{});
+            const auto result = search.execute(req.at("query").get<std::string>());
+            if (!result.success) {
+                return emit({{"ok", false}, {"error_code", "WEB_SEARCH_FAILED"}, {"error", result.message}}, 0);
+            }
+            return emit({{"ok", true}, {"answer", result.message}}, 0);
         }
 
         if (op == "agent_chat") {
@@ -1105,7 +1129,7 @@ int run_api_application(int argc, char* argv[]) {
             registry.registerTool(std::make_unique<ApiSchemaTool>(std::make_unique<WriteFileTool>(workspaceDir),
                 R"({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"},"append":{"type":"boolean"}},"required":["path","content"]})"));
             registry.registerTool(std::make_unique<ExecTool>(sandbox));
-            registry.registerTool(std::make_unique<WebSearchTool>(mockSearchPath, "https://api.duckduckgo.com/"));
+            registry.registerTool(std::make_unique<WebSearchTool>(std::filesystem::path{}));
             registry.registerTool(std::make_unique<TaskLookupTool>(repo));
             registry.registerTool(std::make_unique<TaskManagementTool>(repo));
             registry.registerTool(std::make_unique<ApiSchemaTool>(std::make_unique<TaskDecomposerTool>(repo, sandbox),

@@ -1,0 +1,1 @@
+PASS ambiguous: both fields blank; warning visible; attempted save did not change SQLite (controlled Ollama HTTP fixture).

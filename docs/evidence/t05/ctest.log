@@ -1,0 +1,233 @@
+UpdateCTestConfiguration  from :E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/DartConfiguration.tcl
+Parse Config file:E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/DartConfiguration.tcl
+Test project E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 16
+    Start 16: sqlite_task_repository
+
+16: Test command: E:\AntiGravity\AI_AGENT_REAL\build\t05-checkout\build\release\sqlite_task_repository_test.exe
+16: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release
+16: Test timeout computed to be: 1500
+16: === [TASK-20 Part A] Unit Test: SqliteTaskRepository ===
+16:   [PASS] 1. Validation & CRUD thêm mới / tra cứu
+16:   [PASS] 2. Persistence, bộ lọc, update(), remove(), clear() & chống SQL Injection
+16:   [PASS] 3. Dùng chung tệp SQLite với MemoryTool & đa hình ITaskRepository
+16:   [PASS] 4. Confirmed schedule, recovery, rollback and study window
+16: === ALL SQLITE TASK REPOSITORY TESTS PASSED! ===
+1/4 Test #16: sqlite_task_repository ...........   Passed    0.14 sec
+test 18
+    Start 18: web_search_tool
+
+18: Test command: E:\AntiGravity\AI_AGENT_REAL\build\t05-checkout\build\release\web_search_tool_test.exe
+18: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release
+18: Test timeout computed to be: 1500
+18: === [TASK-20 / R17] Unit Test: WebSearchTool ===
+18:   [PASS] 1. Hợp đồng ITool, schema() và kiểm tra đầu vào không hợp lệ
+18:   [PASS] 2. Mock Fallback có fallback_reason và không trả mock không liên quan
+18:   [PASS] 3. Phân tích DuckDuckGo JSON (AbstractSource) & thiếu tệp Mock
+18:   [PASS] 4. HTTP 200 online: RelatedTopics[].Topics[] lồng nhau + khử URL trùng
+18:   [PASS] 5. Phân biệt chính xác empty_api_result khi HTTP 200 rỗng
+18:   [PASS] 6. Phân biệt chính xác http_error và invalid_json
+18:   [PASS] 7. Xác minh kiểm tra CA Bundle (thiếu -> ssl_error, đọc được -> không crash)
+18:   [PASS] 8. Xử lý timeout HTTP -> fallback_reason=timeout
+18: === ALL WEB SEARCH TOOL TESTS PASSED! ===
+2/4 Test #18: web_search_tool ..................   Passed   14.30 sec
+test 29
+    Start 29: r06_cli_skill_paths
+
+29: Test command: C:\msys64\ucrt64\bin\python3.14.exe "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/tests/r06/cli_skill_test.py" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/ai_agent.exe" "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/cli-skill-results.json"
+29: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release
+29: Test timeout computed to be: 90
+29: Exception in thread Thread-2 (_readerthread):
+29: Traceback (most recent call last):
+29:   File "C:\msys64\ucrt64\lib\python3.14\threading.py", line 1082, in _bootstrap_inner
+29:     self._context.run(self.run)
+29:     ~~~~~~~~~~~~~~~~~^^^^^^^^^^
+29:   File "C:\msys64\ucrt64\lib\python3.14\threading.py", line 1024, in run
+29:     self._target(*self._args, **self._kwargs)
+29:     ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+29:   File "C:\msys64\ucrt64\lib\python3.14\subprocess.py", line 1614, in _readerthread
+29:     buffer.append(fh.read())
+29:                   ~~~~~~~^^
+29:   File "C:\msys64\ucrt64\lib\python3.14\encodings\cp1258.py", line 23, in decode
+29:     return codecs.charmap_decode(input,self.errors,decoding_table)[0]
+29:            ~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+29: UnicodeDecodeError: 'charmap' codec can't decode byte 0x8d in position 1646: character maps to <undefined>
+29: {
+29:   "source": "real_cpp_cli_with_http_mock_not_live_llm",
+29:   "results": [
+29:     {
+29:       "name": "auto-skills-foreign-cwd",
+29:       "status": "PASS"
+29:     },
+29:     {
+29:       "name": "no-match",
+29:       "status": "PASS"
+29:     },
+29:     {
+29:       "name": "explicit-fixture-directory",
+29:       "status": "PASS"
+29:     }
+29:   ]
+29: }
+3/4 Test #29: r06_cli_skill_paths ..............   Passed    0.81 sec
+test 35
+    Start 35: r06_deterministic
+
+35: Test command: E:\AntiGravity\AI_AGENT_REAL\build\t05-checkout\build\release\tests\r06\r06_test.exe "E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/r06-results.json"
+35: Working Directory: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release/tests/r06
+35: Test timeout computed to be: 1500
+35: {
+35:   "blocked": 0,
+35:   "failed": 0,
+35:   "not_run": 1,
+35:   "passed": 31,
+35:   "results": [
+35:     {
+35:       "id": "R06-T01",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T02",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T03",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T04",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T05",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T06",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T07",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T08",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T09",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T14",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T15",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T17",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E01-budget-boundaries",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E02-distinct-input",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E03-canonical-json",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E04-model-parser-error",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E05-tool-error-recovery",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E06-default-deny-user-injection",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E07-model-exception-and-recovery",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E08-nonstandard-model-exception",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-E09-hook-exception-contract",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T10",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T11",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T12",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T13",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T16",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-config-custom-ping-pong",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-config-one-and-invalid-capacity",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-custom-critical-blocks-runtime-action",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-conflicting-skill-strict-runtime",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-multikey-canonical-arguments",
+35:       "status": "PASS"
+35:     },
+35:     {
+35:       "id": "R06-T18",
+35:       "reason": "Requires actual Kaggle runtime and agreed Ollama backend/model",
+35:       "status": "NOT RUN"
+35:     }
+35:   ],
+35:   "source": "deterministic_scripted_client_real_agent_parser_registry"
+35: }
+4/4 Test #35: r06_deterministic ................   Passed    0.03 sec
+
+The following tests passed:
+	sqlite_task_repository
+	web_search_tool
+	r06_cli_skill_paths
+	r06_deterministic
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =  15.29 sec

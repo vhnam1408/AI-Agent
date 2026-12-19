@@ -53,7 +53,8 @@ output/
 
 # Local logs, local-only evidence, and temporary artifacts under docs/
 /docs/logs/
-/docs/evidence/
+/docs/evidence/*
+!/docs/evidence/t05/
 /docs/*.log
 /docs/*.patch
 

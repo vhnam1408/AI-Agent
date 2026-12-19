@@ -1,0 +1,180 @@
+============================================================
+  EduSchedule-Agent - CAI DAT & BIEN DICH [SETUP]
+============================================================
+[1/2] Cau hinh CMake Release [C++26 / Ninja / SQLite / libcurl]...
+-- Found Brotli (via pkg-config): C:/msys64/ucrt64/include (found version "1.2.0")
+-- Found Libidn2 (via pkg-config): C:/msys64/ucrt64/include (found version "2.3.8")
+-- Found Libpsl (via pkg-config): C:/msys64/ucrt64/include (found version "0.21.5")
+-- Found Libssh2 (via pkg-config): C:/msys64/ucrt64/include (found version "1.11.1")
+-- Found NGHTTP2 (via pkg-config): C:/msys64/ucrt64/include (found version "1.69.0")
+-- Found NGHTTP3 (via pkg-config): C:/msys64/ucrt64/include (found version "1.16.0")
+-- Found NGTCP2 (via pkg-config): C:/msys64/ucrt64/include (found version "")
+-- Found Zstd (via pkg-config): C:/msys64/ucrt64/include (found version "1.5.7")
+-- Configuring done (2.0s)
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:179 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+CMake Warning (author) at CMakeLists.txt:192 (target_link_libraries):
+  The library that is being linked to, SQLite::SQLite3, is marked as being
+  deprecated by the owner.  The message provided by the developer is:
+
+  The target name SQLite::SQLite3 is deprecated.  Please use SQLite3::SQLite3
+  instead.
+
+This warning is for project developers.  Use -Wno-author to suppress it.
+
+-- Generating done (0.4s)
+-- Build files have been written to: E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/build/release
+[2/2] Bien dich ai_agent.exe va run_eval.exe...
+[1/64] Generating CXX dyndep file CMakeFiles/agent_core.dir/CXX.dd
+[2/59] Generating CXX dyndep file CMakeFiles/scheduler_core.dir/CXX.dd
+[3/52] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/models/sqlite_task_repository.cpp for CXX dependencies
+[4/52] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/agent/deadline_extractor.cpp for CXX dependencies
+[5/52] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/agent/deadline_extractor.cpp for CXX dependencies
+[6/52] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/agent/api_cli.cpp for CXX dependencies
+[7/52] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/tools/web_search_tool.cpp for CXX dependencies
+[8/52] Generating CXX dyndep file CMakeFiles/ai_agent.dir/CXX.dd
+[9/36] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/models/sqlite_task_repository.cpp for CXX dependencies
+[10/36] Scanning E:/AntiGravity/AI_AGENT_REAL/build/t05-checkout/src/tools/web_search_tool.cpp for CXX dependencies
+[11/36] Generating CXX dyndep file CMakeFiles/run_eval.dir/CXX.dd
+[12/18] Building CXX object CMakeFiles/ai_agent.dir/src/models/sqlite_task_repository.cpp.obj
+[13/18] Building CXX object CMakeFiles/ai_agent.dir/src/tools/web_search_tool.cpp.obj
+[14/18] Building CXX object CMakeFiles/ai_agent.dir/src/agent/deadline_extractor.cpp.obj
+[15/18] Building CXX object CMakeFiles/run_eval.dir/src/agent/deadline_extractor.cpp.obj
+[16/18] Linking CXX executable run_eval.exe
+[17/18] Building CXX object CMakeFiles/ai_agent.dir/src/agent/api_cli.cpp.obj
+[18/18] Linking CXX executable ai_agent.exe; Generating edu_schedule_poc alias
+
+[HOAN TAT] Da bien dich thanh cong:
+  - build\release\ai_agent.exe
+  - build\release\run_eval.exe
+Hay chay START.bat de mo giao dien Web UI tai http://127.0.0.1:8765
+=== START 1, port 8765 ===
+Dang khoi dong EduSchedule-Agent Web UI tai http://127.0.0.1:8765 ...
+[SAN SANG] Mo trinh duyet tai http://127.0.0.1:8765
+De dung an toan may chu, chay STOP.bat.
+{"ok": true, "service": "EduSchedule-Agent Web UI", "cpp_binary": "ai_agent.exe", "sha256_short": "3ca312de65267249", "dataset": "primary", "backend": "offline"}
+=== STOP ===
+[OK] Da dung an toan may chu EduSchedule-Agent (PID 2760).
+PASS no TCP listener on port 8765 after STOP
+=== START 2, port 8765 ===
+Dang khoi dong EduSchedule-Agent Web UI tai http://127.0.0.1:8765 ...
+[SAN SANG] Mo trinh duyet tai http://127.0.0.1:8765
+De dung an toan may chu, chay STOP.bat.
+{"ok": true, "service": "EduSchedule-Agent Web UI", "cpp_binary": "ai_agent.exe", "sha256_short": "3ca312de65267249", "dataset": "primary", "backend": "offline"}
+PASS SETUP -> START -> STOP -> START
+[OK] Da dung an toan may chu EduSchedule-Agent (PID 6304).

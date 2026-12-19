@@ -82,6 +82,10 @@
     const msg = String(rawMsg || '');
     const low = msg.toLowerCase();
 
+    if (code === 'WEB_SEARCH_FAILED') {
+      if (low.includes('empty_api_result')) return 'Không tìm thấy tài liệu phù hợp. Hãy thử từ khóa khác.';
+      return 'Không thể tìm tài liệu trên web. Vui lòng kiểm tra kết nối Internet rồi thử lại.';
+    }
     if (code === 'VISION_UNSUPPORTED' || low.includes('vision') || low.includes('hinh anh') || low.includes('hình ảnh')) {
       return 'Trợ lý hiện tại chưa hỗ trợ đọc hình ảnh.';
     }
@@ -681,7 +685,9 @@
         </td>
         <td><input class="input" data-ex-field="course" value="${esc(r.course)}" placeholder="CSC10003" /></td>
         <td><input class="input" data-ex-field="title" value="${esc(r.title)}" placeholder="Tên bài / Môn học" /></td>
-        <td><input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" /></td>
+        <td><input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" aria-label="Ngày" />
+          ${r.needsConfirmation ? '<div class="small pill-danger" role="status">Cần xác nhận ngày và giờ trước khi lưu.</div>' : ''}
+        </td>
         <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" /></td>
         <td><input class="input" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" placeholder="HH:mm hoặc phút" /></td>
         <td><input class="input" data-ex-field="room" value="${esc(r.room)}" placeholder="Phòng / Ghi chú" /></td>
@@ -1398,7 +1404,7 @@
     };
 
     // Tab 2: Chat
-    document.querySelectorAll('.chip').forEach(ch => {
+    document.querySelectorAll('.chip[data-prompt]').forEach(ch => {
       ch.onclick = () => {
         document.getElementById('chat-input').value = ch.dataset.prompt;
         document.getElementById('chat-input').focus();
@@ -1438,23 +1444,28 @@
     document.getElementById('chat-form').onsubmit = async (ev) => {
       ev.preventDefault();
       const inp = document.getElementById('chat-input');
+      const webSearch = ev.submitter?.id === 'btn-web-search';
       let goal = inp.value.trim();
+      if (webSearch && !goal) goal = 'Binary search algorithm';
       if (!goal && state.chatAttachment?.text) goal = `Phân tích nội dung tệp ${state.chatAttachment.name}`;
       if (!goal) return;
-      if (state.chatAttachment?.kind === 'text' && state.chatAttachment.text) {
+      if (!webSearch && state.chatAttachment?.kind === 'text' && state.chatAttachment.text) {
         goal += `\n\n[Nội dung tệp ${state.chatAttachment.name}]:\n${state.chatAttachment.text.slice(0, 2500)}`;
       }
       const sendBtn = document.getElementById('btn-send-chat');
+      const searchBtn = document.getElementById('btn-web-search');
       sendBtn.disabled = true;
+      searchBtn.disabled = true;
       sendBtn.textContent = 'Đang xử lý...';
       inp.value = '';
       state.chatAttachment = null;
       document.getElementById('chat-upload-preview').classList.add('hidden');
 
       try {
-        await apiPost('/api/chat', { goal, max_steps: 8 });
+        await apiPost('/api/chat', { goal, max_steps: 8, search_web: webSearch });
       } finally {
         sendBtn.disabled = false;
+        searchBtn.disabled = false;
         sendBtn.textContent = 'Gửi';
         await loadState(true);
       }
@@ -1516,6 +1527,9 @@
       const delBtn = ev.target.closest('[data-task-del]');
       if (delBtn) {
         const res = await apiPost('/api/op', { op: 'task_delete', task_id: delBtn.dataset.taskDel });
+        if (res.error_code === 'TASK_IN_USE') {
+          return toast(`Hãy gỡ phụ thuộc trước khi xóa. Nhiệm vụ đang phụ thuộc: ${res.dependents.join(', ')}.`, 'error');
+        }
         if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
         toast('Đã xóa nhiệm vụ.', 'success');
         await loadState(true);
@@ -1546,9 +1560,10 @@
 
     const appendExtractedItems = (items) => {
       for (const it of (items || [])) {
-        let date = addDaysStr(vnTodayStr(), 5);
-        let st = '17:00';
-        if (it.deadline_utc_seconds != null) {
+        const needsConfirmation = it.needs_confirmation || it.deadline_utc_seconds == null;
+        let date = needsConfirmation ? (it.local_date || '') : '';
+        let st = '';
+        if (!needsConfirmation) {
           const p = vnParts(it.deadline_utc_seconds);
           date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
           st = `${pad2(p.hh)}:${pad2(p.mm)}`;
@@ -1559,6 +1574,7 @@
           title: it.title || it.evidence || '',
           date,
           start_time: st,
+          needsConfirmation,
           end_or_mins: it.kind === 'class' ? '11:00' : '90',
           room: it.location || '',
         });
@@ -1599,11 +1615,14 @@
         return toast('Vui lòng đánh dấu ô xác nhận đã kiểm tra thông tin trước khi lưu.', 'error');
       }
       if (!state.extractRows.length) return toast('Bảng duyệt đang trống.', 'error');
+      if (state.extractRows.some(r => r.title.trim() && (!r.date || !r.start_time))) {
+        return toast('Hãy điền và xác nhận ngày, giờ cho từng mục có tiêu đề trước khi lưu.', 'error');
+      }
       let saved = 0;
       for (const r of state.extractRows) {
         if (!r.title.trim()) continue;
         if (r.kind === 'class') {
-          const startSec = vnDateToUtcSec(r.date, r.start_time || '08:00');
+          const startSec = vnDateToUtcSec(r.date, r.start_time);
           const endTime = r.end_or_mins.includes(':') ? r.end_or_mins : minsToTimeInput(timeInputToMins(r.start_time, 480) + (Number(r.end_or_mins) || 90));
           const endSec = vnDateToUtcSec(r.date, endTime);
           const res = await apiPost('/api/op', {
@@ -1618,7 +1637,7 @@
           if (res.ok) saved++;
           else toast(friendlyError(res.error, res.error_code), 'error');
         } else {
-          const dlSec = vnDateToUtcSec(r.date, r.start_time || '23:59');
+          const dlSec = vnDateToUtcSec(r.date, r.start_time);
           const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
           const res = await apiPost('/api/op', {
             op: 'task_create',

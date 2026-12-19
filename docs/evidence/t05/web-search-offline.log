@@ -1,0 +1,2 @@
+Network simulation: HTTPS upstream routed to closed local proxy; UI localhost is still reachable.
+PASS Web UI unavailable upstream: No web search results found for query: Binary search algorithm (status=network_error); Vietnamese error; no assistant result or mock.
