@@ -37,22 +37,81 @@ enum class LLMErrorType : uint8_t {
 
 // Cấu hình dùng chung cho client và Agent.
 struct LLMConfig {
-    std::string base_url            = "http://localhost:11434"; ///< Host:Port của server LLM
-    std::string model_name          = "qwen3-vl:7b";           ///< Tên model (vd: "gemma3:12b")
+    std::string backend             = "local_ollama";          ///< "local_ollama" | "kaggle_remote" | "ollama"
+    std::string base_url            = "http://localhost:11434"; ///< Host:Port hoặc URL ngrok HTTPS
+    std::string model_name          = "qwen4-35b-a3b";         ///< Tên model mặc định (vd: "qwen4-35b-a3b", "qwen3.8:27b")
+    std::string api_username;                                  ///< HTTP Basic Auth username (từ env, không hard-code)
+    std::string api_password;                                  ///< HTTP Basic Auth password (từ env, không log/lưu)
+    std::string ca_bundle_path;                                ///< Đường dẫn CA bundle (.pem/.crt); rỗng -> đọc CURL_CA_BUNDLE / SSL_CERT_FILE
     float       temperature         = 0.7f;   ///< Độ sáng tạo [0.0 - 2.0]
-    int         max_tokens          = 2048;   ///< Số dương: giới hạn token; <= 0: dùng mặc định server
-    long        timeout_ms          = 120000; ///< Timeout tổng (ms)
+    int         max_tokens          = 2048;   ///< Số dương: giới hạn token (Strata bridge mặc định 2048, tối đa 4096)
+    long        timeout_ms          = 300000; ///< Timeout tổng (ms); hữu hạn, kaggle_remote mặc định 600000
     long        connect_timeout_ms  = 10000;  ///< Timeout kết nối riêng (ms)
-    bool        verify_ssl          = true;   ///< Xác minh chứng chỉ HTTPS, kể cả URL ngrok
-    bool        follow_redirect     = true;   ///< Theo HTTP redirect (Ngrok hay redirect)
-    std::optional<bool> think;               ///< nullopt giữ mặc định model; R05 có thể yêu cầu JSON trực tiếp.
+    bool        verify_ssl          = true;   ///< Xác minh chứng chỉ HTTPS (bắt buộc true với kaggle_remote)
+    bool        follow_redirect     = true;   ///< Theo HTTP redirect (không gửi Basic Auth sang origin khác)
+    std::optional<bool> think;               ///< nullopt giữ mặc định model; R05/Agent có thể đặt false.
+    std::optional<std::string> response_format; ///< nullopt bình thường; "json" hoặc JSON Schema string tự chứa (không $ref)
+};
+
+// Nạp cấu hình kết nối từ biến môi trường EDUSCHEDULE_* (Cell 14 Notebook Kaggle).
+// Không ghi đè giá trị đã truyền tường minh qua CLI; không ghi hay in mật khẩu.
+void apply_env_config(LLMConfig& config,
+                      bool has_explicit_url = false,
+                      bool has_explicit_timeout = false);
+
+// Đọc model mặc định theo thứ tự ưu tiên: CLI > EDUSCHEDULE_MODEL > MODEL (Cell 14).
+void apply_env_model(std::string& model_name);
+
+// Một lời gọi tool gắn trên tin nhắn assistant trong lịch sử native tool calling.
+struct ToolCallRecord {
+    std::string id;        ///< Định danh tool call (bảo toàn để ghép với role="tool")
+    std::string name;      ///< Tên function/tool
+    std::string arguments; ///< Chuỗi JSON object của arguments
+};
+
+// Đặc tả tool độc lập thư viện JSON để giao diện LLMClient không phụ thuộc concrete parser.
+struct NativeToolSpec {
+    std::string name;
+    std::string description;
+    std::string parameters_json; ///< JSON Schema object string (type="object", không $ref)
+};
+
+// Metadata và năng lực thực tế của model/provider từ /api/show (tương thích Ollama & Strata).
+struct ModelCapabilities {
+    std::string model;
+    std::string provider;       ///< vd: "strata" (rỗng nếu server không cung cấp)
+    std::string upstream_model; ///< vd: "qwen4-35b-a3b-compact"
+    int context_length = 0;     ///< vd: 32768 (0 nếu không rõ)
+    std::vector<std::string> capabilities; ///< vd: ["completion", "tools"]
+    bool probed = false;
+
+    [[nodiscard]] bool supports(std::string_view cap) const noexcept
+    {
+        for (const auto& item : capabilities) {
+            if (item == cap) return true;
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool supports_tools() const noexcept { return supports("tools"); }
+    [[nodiscard]] bool supports_vision() const noexcept { return supports("vision"); }
+};
+
+// Một mục model trả về từ GET /api/tags hoặc GET /api/ps.
+struct ModelSummary {
+    std::string name;
+    std::string model;
+    int context_length = 0;
 };
 
 // Một tin nhắn gửi AI. Danh sách ảnh rỗng nghĩa là chỉ gửi văn bản.
 struct ChatMessage {
-    std::string              role;           ///< "system" | "user" | "assistant"
-    std::string              content;        ///< Nội dung văn bản
-    std::vector<std::string> base64_images;  ///< Danh sách ảnh Base64 (để trống nếu text-only)
+    std::string                 role;           ///< "system" | "user" | "assistant" | "tool"
+    std::string                 content;        ///< Nội dung văn bản
+    std::vector<std::string>    base64_images;  ///< Danh sách ảnh Base64 (để trống nếu text-only)
+    std::vector<ToolCallRecord> tool_calls{};   ///< Danh sách native tool calls (chỉ role="assistant")
+    std::string                 tool_call_id{}; ///< Định danh call tương ứng (chỉ role="tool")
+    std::string                 tool_name{};    ///< Tên tool tương ứng (chỉ role="tool")
 
     /// Tạo tin nhắn "system" (định hướng hành vi model)
     [[nodiscard]] static ChatMessage system(std::string content_str)
@@ -74,10 +133,32 @@ struct ChatMessage {
         return { "user", std::move(content_str), std::move(images) };
     }
 
-    /// Tạo tin nhắn "assistant" (dùng trong few-shot prompting)
+    /// Tạo tin nhắn "assistant" (dùng trong few-shot prompting hoặc phản hồi thường)
     [[nodiscard]] static ChatMessage assistant(std::string content_str)
     {
         return { "assistant", std::move(content_str), {} };
+    }
+
+    /// Tạo tin nhắn "assistant" có native tool_calls (content có thể rỗng)
+    [[nodiscard]] static ChatMessage assistant_tool_calls(
+        std::string                 content_str,
+        std::vector<ToolCallRecord> calls)
+    {
+        ChatMessage m{ "assistant", std::move(content_str), {} };
+        m.tool_calls = std::move(calls);
+        return m;
+    }
+
+    /// Tạo tin nhắn "tool" trả kết quả cho một tool_call_id đang chờ
+    [[nodiscard]] static ChatMessage tool(
+        std::string call_id,
+        std::string name,
+        std::string result_content)
+    {
+        ChatMessage m{ "tool", std::move(result_content), {} };
+        m.tool_call_id = std::move(call_id);
+        m.tool_name = std::move(name);
+        return m;
     }
 
     /// Kiểm tra xem tin nhắn này có kèm ảnh không
@@ -114,6 +195,14 @@ struct LLMError {
 // Có kết quả thì đọc result->content; có lỗi thì đọc result.error().message.
 using LLMResult = std::expected<LLMResponse, LLMError>;
 
+// Kết quả của một lượt gọi native tool calling qua giao diện trừu tượng LLMClient.
+struct NativeToolChatResponse {
+    LLMResponse                 response;
+    std::vector<ToolCallRecord> tool_calls;
+    std::string                 raw_response;
+};
+using NativeToolChatResult = std::expected<NativeToolChatResponse, LLMError>;
+
 // Giao diện: lớp con phải tự cài đặt chat(), set_config(), get_config().
 class LLMClient {
 public:
@@ -136,6 +225,26 @@ public:
     chat(std::string_view prompt)
     {
         return chat({ ChatMessage::user(std::string(prompt)) });
+    }
+
+    // Gọi chat kèm danh sách native tools (mặc định báo không hỗ trợ để giữ tương thích mock cũ).
+    [[nodiscard]] virtual NativeToolChatResult
+    chat_with_native_tools(const std::vector<ChatMessage>& messages,
+                           const std::vector<NativeToolSpec>& tools)
+    {
+        (void)messages;
+        (void)tools;
+        return std::unexpected(LLMError{
+            LLMErrorType::InvalidRequest,
+            "LLMClient implementation does not support native tool calling.",
+            0, 0});
+    }
+
+    // Truy vấn năng lực model/backend (vd /api/show); mặc định trả probed=false.
+    [[nodiscard]] virtual std::expected<ModelCapabilities, LLMError>
+    query_capabilities()
+    {
+        return ModelCapabilities{};
     }
 
     virtual void set_config(const LLMConfig& config)     = 0;
@@ -165,6 +274,16 @@ protected:
     }
 };
 
+// Kiểm tra tính hợp lệ của LLMConfig (backend, endpoint, model, temperature, timeout, auth, TLS).
+// Không ghi/trả mật khẩu trong thông báo lỗi; không tự động fallback sang mock.
+[[nodiscard]] std::expected<void, LLMError>
+validate_llm_config(const LLMConfig& config);
+
+// Factory trả kết quả có lỗi tường minh theo config.backend ("local_ollama", "kaggle_remote", "ollama").
+[[nodiscard]] std::expected<std::unique_ptr<LLMClient>, LLMError>
+create_llm_client(const LLMConfig& config);
+
+// Factory tương thích ngược theo tên backend; trả nullptr nếu backend hoặc config không hợp lệ.
 [[nodiscard]] std::unique_ptr<LLMClient>
 create_llm_client(std::string_view backend, const LLMConfig& config);
 

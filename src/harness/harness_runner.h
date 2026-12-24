@@ -162,10 +162,15 @@ public:
         trajectory.setTotalTimeMs(duration);
         trajectory.setFinalAnswer(finalAnswer);
         trajectory.setSuccess(agentSucceeded);
+        trajectory.setStopReason(result.agent_status);
         if (aborted) {
+            trajectory.setErrorClassification("exception");
             trajectory.setErrorMessage("Agent aborted by exception: " + abortReason);
         } else if (!agentSucceeded) {
+            trajectory.setErrorClassification(result.agent_status);
             trajectory.setErrorMessage(finalAnswer);
+        } else {
+            trajectory.setErrorClassification("none");
         }
 
         // Run bị ngắt giữa chừng thì không có đáp án đáng tin để chấm.
@@ -275,10 +280,27 @@ private:
                 step.action_type = "tool_call";
                 step.tool_name = call->tool_name;
                 step.tool_args = call->arguments;
+                if (step.thought.empty() || step.thought == "Goi cong cu") {
+                    step.thought = "Decision summary: invoke tool '" + call->tool_name
+                        + "' at step " + std::to_string(event.step_index);
+                    if (event.is_loop_warning) {
+                        step.thought += " (loop warning)";
+                    }
+                    if (event.terminal_status == AgentStatus::LoopDetected) {
+                        step.thought += " (stopped by loop detector)";
+                    }
+                }
             } else if (const auto* answer = std::get_if<FinalAnswerAction>(&*event.decision)) {
                 step.action_type = "final_answer";
                 step.tool_args = answer->answer;
+                if (step.thought.empty() || step.thought == "Dua ra dap an") {
+                    step.thought = "Decision summary: return final answer at step "
+                        + std::to_string(event.step_index);
+                }
             }
+        } else if (step.thought.empty() && event.terminal_status) {
+            step.thought = "Decision summary: stopped ("
+                + std::string(to_string(*event.terminal_status)) + ")";
         }
 
         if (event.tool_result) {

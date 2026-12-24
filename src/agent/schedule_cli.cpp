@@ -1,4 +1,5 @@
 #include "agent/agent_cli.h"
+#include "repo_path.h"
 #include "agent/agent_loop.h"
 #include "agent/deadline_confirmation.h"
 #include "agent/SkillLoader.h"
@@ -197,19 +198,20 @@ Json confirmation_json(const DeadlineConfirmationRequest& request) {
 }
 
 std::filesystem::path skills_path(const char* executable) {
-    auto directory = std::filesystem::absolute(executable).parent_path();
-    while (!directory.empty()) {
-        if (std::filesystem::is_directory(directory / "skills")) return directory / "skills";
-        const auto parent = directory.parent_path();
-        if (parent == directory) break;
-        directory = parent;
-    }
-    return "skills";
+    return find_repo_resource(executable, "skills", true,
+                              std::filesystem::path(__FILE__).parent_path(),
+                              RepoPathFallback::Relative);
 }
 
 // Schema mô tả đúng command public của Tool 6/7, không đổi implementation của Huy.
-Json command_schemas() {
-    return {{"schedule_solver", {{"type", "object"}, {"properties", {{"operation", {{"enum", {"preview"}}}}}},
+Json command_schemas(const Json& solver_command) {
+    Json properties = {{"operation", {{"const", solver_command.at("operation")}}}};
+    Json required = {"operation"};
+    if (solver_command.contains("missed_session_id")) {
+        properties["missed_session_id"] = {{"const", solver_command.at("missed_session_id")}};
+        required.push_back("missed_session_id");
+    }
+    return {{"schedule_solver", {{"type", "object"}, {"properties", properties}, {"required", required},
                 {"additionalProperties", false}}},
             {"conflict_checker", {{"type", "object"}, {"properties", Json::object()}, {"additionalProperties", false}}}};
 }
@@ -232,7 +234,8 @@ int run_schedule_application(int argc, char* argv[]) {
             const std::string option = argv[i];
             if (option == "--help") {
                 std::cout << "ai_agent --schedule --model MODEL (--request FILE | --resume RESULT) "
-                    "[--answers FILE] [--cancel] [--vision-model MODEL] [--url URL | --kaggle] [--output FILE] [--skills-dir DIR]\n";
+                    "[--answers FILE] [--cancel] [--vision-model MODEL] [--url URL | --kaggle] "
+                    "[--timeout-ms N] [--output FILE] [--skills-dir DIR]\n";
                 return 0;
             }
             if (option == "--cancel") { cancel = true; continue; }
@@ -245,6 +248,19 @@ int run_schedule_application(int argc, char* argv[]) {
             else if (option == "--model") config.model_name = value;
             else if (option == "--vision-model") vision_model = value;
             else if (option == "--url") { explicit_url = true; config.base_url = value; }
+            else if (option == "--timeout-ms") {
+                std::size_t consumed = 0;
+                long parsed_timeout = 0;
+                try {
+                    parsed_timeout = std::stol(value, &consumed);
+                } catch (const std::exception&) {
+                    throw std::invalid_argument("--timeout-ms phai la so nguyen duong");
+                }
+                if (consumed != value.size() || parsed_timeout <= 0) {
+                    throw std::invalid_argument("--timeout-ms phai la so nguyen duong");
+                }
+                config.timeout_ms = parsed_timeout;
+            }
             else if (option == "--output") output = value;
             else if (option == "--skills-dir") skills_directory = value;
             else throw std::invalid_argument("Tham so khong hop le: " + option);
@@ -307,7 +323,8 @@ int run_schedule_application(int argc, char* argv[]) {
             replies = answers.value("answers", Json::array());
             // Chỉ bổ sung context người dùng; không thay nguồn/raw extraction cũ.
             for (const auto* key : {"task_details", "now_utc_seconds", "planning_end_utc_seconds",
-                                   "current_schedule", "proposed_schedule", "study_window", "operation", "fixed_event_details"})
+                                   "current_schedule", "proposed_schedule", "study_window", "operation",
+                                   "missed_session_id", "fixed_event_details"})
                 if (answers.contains(key)) request[key] = answers.at(key);
             state["request"] = request;
         }
@@ -409,8 +426,17 @@ int run_schedule_application(int argc, char* argv[]) {
         auto strategy = std::make_shared<UrgencySlackPriorityStrategy>();
         Scheduler scheduler(validator, strategy);
         const auto operation = request.value("operation", "preview");
-        if (operation != "preview" && operation != "check") throw std::invalid_argument("operation can preview/check");
-        auto store = operation == "preview" ? std::make_shared<ScheduleProposalStore>() : nullptr;
+        if (operation != "preview" && operation != "recovery_preview" && operation != "check") {
+            throw std::invalid_argument("operation can preview/recovery_preview/check");
+        }
+        const bool uses_solver = operation != "check";
+        Json solver_command = {{"operation", uses_solver ? operation : "preview"}};
+        if (operation == "recovery_preview") {
+            const auto missed_session_id = request.value("missed_session_id", "");
+            if (missed_session_id.empty()) throw std::invalid_argument("recovery_preview can missed_session_id");
+            solver_command["missed_session_id"] = missed_session_id;
+        }
+        auto store = uses_solver ? std::make_shared<ScheduleProposalStore>() : nullptr;
         auto proposed = operation == "check" ? read_schedule(request.at("proposed_schedule")) : Schedule{};
         ToolRegistry registry;
         registry.setTaskRepository(repository); // Không bật autosync, giữ deadline đã xác nhận.
@@ -425,11 +451,12 @@ int run_schedule_application(int argc, char* argv[]) {
         agent.setStrictJsonProtocol(true);
         Json events = Json::array();
         agent.setStepHook([&](const StepEvent& event) { events.push_back(step_event_to_json(event)); });
-        const auto goal = std::string(operation == "preview"
-            ? "Call schedule_solver with {\"operation\":\"preview\"}, then conflict_checker with {}, then give a final answer. Even if solver is infeasible, call checker once to report its result. "
+        const auto goal = (uses_solver
+            ? "Call schedule_solver with " + solver_command.dump() +
+              ", then conflict_checker with {}, then give a final answer. Even if solver is infeasible, call checker once to report its result. "
             : "Check the supplied proposed schedule: call conflict_checker with {}, then give a final answer. Do not call schedule_solver. ")
             + "Use only tool observations; do not invent deadlines, sessions or confirmations. Context is already supplied to tools. "
-            + "Tool command schemas: " + command_schemas().dump() + "; Registered tools: " + registry.exportToolsSchemaJson()
+            + "Tool command schemas: " + command_schemas(solver_command).dump() + "; Registered tools: " + registry.exportToolsSchemaJson()
             + "; Confirmed tasks: " + tasks.dump();
         agent.run(goal);
         result["events"] = events; result["model_answer"] = agent.lastResult().answer;
@@ -441,19 +468,23 @@ int run_schedule_application(int argc, char* argv[]) {
             if (event["decision"].is_null() || !event["decision"].contains("tool_name") || event["tool_result"].is_null()) continue;
             const auto tool = event["decision"].at("tool_name").get<std::string>();
             if (tool == "schedule_solver") {
-                solved = Json::parse(event["tool_result"].at("message").get<std::string>(), nullptr, false);
+                const auto arguments = Json::parse(event["decision"].at("arguments").get<std::string>(), nullptr, false);
+                const bool matches = operation == "recovery_preview" ? arguments == solver_command
+                    : arguments.is_object() && arguments.value("operation", "preview") == "preview";
+                solved = matches
+                    ? Json::parse(event["tool_result"].at("message").get<std::string>(), nullptr, false) : Json{};
                 checked = nullptr;
             } else if (tool == "conflict_checker" && (operation == "check" || !solved.is_null())) checked = event["tool_result"];
         }
-        if (!agent.lastResult().success() || checked.is_null() || (operation == "preview" &&
+        if (!agent.lastResult().success() || checked.is_null() || (uses_solver &&
                 (!solved.is_object() || !solved.contains("status"))) || !registry.isToolAllowed("conflict_checker") ||
-                (operation == "preview" && !registry.isToolAllowed("schedule_solver"))) {
+                (uses_solver && !registry.isToolAllowed("schedule_solver"))) {
             result["answer"] = "Chua hoan tat loi goi tool bat buoc; xem events, khong xac nhan lich hop le.";
             return finish("tool_error", false, 2);
         }
         result["checker"] = checked;
         result["schedule_valid"] = checked.at("success");
-        if (operation == "preview") {
+        if (uses_solver) {
             result["solver"] = solved;
             result["answer"] = "Ket qua solver: " + solved.at("status").get<std::string>() + ". "
                 + checked.at("message").get<std::string>();

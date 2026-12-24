@@ -50,3 +50,30 @@ output/
 
 # Local Kaggle upload staging (generated bundles and account-specific metadata).
 /.kagglex/staging/
+
+# Local logs, local-only evidence, and temporary artifacts under docs/
+/docs/logs/
+/docs/evidence/*
+!/docs/evidence/t05/
+!/docs/evidence/t09/
+!/docs/evidence/demo-20-12/
+/docs/*.log
+/docs/*.patch
+
+# SQLite runtime/journal files and temporary backups
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.tmp
+*.bak
+
+# Local environment and credential files (keep .env.example visible)
+.env
+.env.*
+!.env.example
+*.secret
+*.key
+
+
+ui/runtime_data/

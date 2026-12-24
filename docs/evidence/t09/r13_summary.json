@@ -1,0 +1,43 @@
+{
+  "benchmark_group": "R13-Hard",
+  "source": "real_cpp_cli_real_ollama_live",
+  "model": "qwen4-35b-a3b",
+  "runs_per_task": 1,
+  "total_tasks": 2,
+  "passed_tasks": 2,
+  "success_rate": 100.0,
+  "results": [
+    {
+      "task_id": "BM-H01",
+      "difficulty": "hard",
+      "category": "adaptive_recovery",
+      "passed": true,
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "exit_code": 0,
+          "elapsed_ms": 30373,
+          "errors": [],
+          "trajectory_file": "trajectory_BM-H01.json"
+        }
+      ]
+    },
+    {
+      "task_id": "BM-H02",
+      "difficulty": "hard",
+      "category": "infeasible_schedule",
+      "passed": true,
+      "runs": [
+        {
+          "run": 1,
+          "passed": true,
+          "exit_code": 0,
+          "elapsed_ms": 20184,
+          "errors": [],
+          "trajectory_file": "trajectory_BM-H02.json"
+        }
+      ]
+    }
+  ]
+}

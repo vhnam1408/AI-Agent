@@ -25,6 +25,36 @@ bool execSql(sqlite3* db, const char* sql) noexcept {
     return db != nullptr && sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
 }
 
+// Roll back on a failed statement, failed commit, or exception.
+struct WriteTransaction {
+    sqlite3* db;
+    const bool nested;
+    bool active;
+
+    explicit WriteTransaction(sqlite3* connection) noexcept
+        : db(connection), nested(db && !sqlite3_get_autocommit(db)),
+          active(execSql(db, nested ? "SAVEPOINT repo_write;" : "BEGIN IMMEDIATE;")) {}
+
+    WriteTransaction(const WriteTransaction&) = delete;
+    WriteTransaction& operator=(const WriteTransaction&) = delete;
+
+    bool commit() noexcept {
+        if (!active || !execSql(db, nested ? "RELEASE repo_write;" : "COMMIT;")) return false;
+        active = false;
+        return true;
+    }
+
+    ~WriteTransaction() {
+        if (active) {
+            (void)execSql(db, nested ? "ROLLBACK TO repo_write; RELEASE repo_write;" : "ROLLBACK;");
+        }
+    }
+};
+
+bool deleteSchedule(sqlite3* db) noexcept {
+    return execSql(db, "DELETE FROM study_sessions; DELETE FROM fixed_events;");
+}
+
 int bindText(sqlite3_stmt* stmt, int index, std::string_view text) noexcept {
     const char* ptr = text.empty() ? "" : text.data();
     return sqlite3_bind_text(stmt, index, ptr, static_cast<int>(text.size()), SQLITE_TRANSIENT);
@@ -70,6 +100,29 @@ CREATE TABLE IF NOT EXISTS tasks (
     created_at_utc      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     updated_at_utc      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
     FOREIGN KEY (course_id) REFERENCES courses(course_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS fixed_events (
+    event_id          TEXT PRIMARY KEY,
+    title             TEXT NOT NULL,
+    start_utc_seconds INTEGER NOT NULL,
+    end_utc_seconds   INTEGER NOT NULL CHECK (end_utc_seconds > start_utc_seconds),
+    created_at_utc    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+);
+CREATE TABLE IF NOT EXISTS study_sessions (
+    session_id                 TEXT PRIMARY KEY,
+    task_id                    TEXT NOT NULL,
+    start_utc_seconds          INTEGER NOT NULL,
+    end_utc_seconds            INTEGER NOT NULL CHECK (end_utc_seconds > start_utc_seconds),
+    is_locked                  INTEGER NOT NULL DEFAULT 0,
+    status                     TEXT NOT NULL DEFAULT 'Planned'
+                               CHECK (status IN ('Planned', 'Completed', 'Missed', 'Cancelled')),
+    recovered_from_session_id  TEXT,
+    updated_at_utc             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ','now')),
+    FOREIGN KEY (task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS app_settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 )SQL";
     if (!execSql(db, sql)) return false;
@@ -130,17 +183,13 @@ bool ensureCourse(sqlite3* db, std::string_view courseId) {
 }
 
 bool executeWrite(sqlite3* db, const char* sql, const Task& task, bool requireChanged) {
-    if (!execSql(db, "BEGIN IMMEDIATE;")) return false;
+    WriteTransaction transaction(db);
+    if (!transaction.active) return false;
 
-    auto rollback = [&]() noexcept {
-        (void)execSql(db, "ROLLBACK;");
-        return false;
-    };
-
-    if (!ensureCourse(db, task.courseId)) return rollback();
+    if (!ensureCourse(db, task.courseId)) return false;
 
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(db, sql, -1, &raw, nullptr) != SQLITE_OK) return rollback();
+    if (sqlite3_prepare_v2(db, sql, -1, &raw, nullptr) != SQLITE_OK) return false;
     StmtPtr stmt(raw);
 
     const std::string depsJson = nlohmann::json(task.dependencies).dump();
@@ -160,10 +209,10 @@ bool executeWrite(sqlite3* db, const char* sql, const Task& task, bool requireCh
     }
     bindText(stmt.get(), 9, depsJson);
 
-    if (sqlite3_step(stmt.get()) != SQLITE_DONE) return rollback();
-    if (requireChanged && sqlite3_changes(db) <= 0) return rollback();
+    if (sqlite3_step(stmt.get()) != SQLITE_DONE) return false;
+    if (requireChanged && sqlite3_changes(db) <= 0) return false;
 
-    return execSql(db, "COMMIT;") ? true : rollback();
+    return transaction.commit();
 }
 
 std::vector<Task> queryTasks(sqlite3* db, const char* suffixSql,
@@ -231,7 +280,8 @@ void SqliteTaskRepository::DbDeleter::operator()(sqlite3* db) const noexcept {
 
 SqliteTaskRepository::SqliteTaskRepository(std::filesystem::path dbPath)
     : dbPath_(std::move(dbPath)) {
-    const std::string pathStr = dbPath_.string();
+    const auto u8Path = dbPath_.u8string();
+    const std::string pathStr(reinterpret_cast<const char*>(u8Path.data()), u8Path.size());
     if (pathStr != ":memory:" && dbPath_.has_parent_path()) {
         std::error_code ec;
         std::filesystem::create_directories(dbPath_.parent_path(), ec);
@@ -295,7 +345,15 @@ bool SqliteTaskRepository::update(const Task& task) {
 bool SqliteTaskRepository::remove(std::string_view id) {
     if (!db_ || id.empty()) return false;
     sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(db_.get(), "DELETE FROM tasks WHERE task_id = ?1;", -1, &raw, nullptr) != SQLITE_OK) {
+    const char* sql = R"SQL(
+        DELETE FROM tasks WHERE task_id = ?1 AND NOT EXISTS (
+            SELECT 1 FROM tasks AS dependent,
+                json_each(CASE WHEN json_valid(dependent.dependencies_json)
+                               THEN dependent.dependencies_json ELSE '[]' END) AS dependency
+            WHERE dependent.task_id <> ?1 AND dependency.type = 'text' AND dependency.value = ?1
+        );
+    )SQL";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) {
         return false;
     }
     StmtPtr stmt(raw);
@@ -327,7 +385,283 @@ std::size_t SqliteTaskRepository::count() const noexcept {
 }
 
 void SqliteTaskRepository::clear() noexcept {
-    (void)execSql(db_.get(), "DELETE FROM tasks;");
+    WriteTransaction transaction(db_.get());
+    if (transaction.active && deleteSchedule(db_.get()) && execSql(db_.get(), "DELETE FROM tasks;")) {
+        (void)transaction.commit();
+    }
+}
+
+namespace {
+
+std::string_view sessionStatusToSql(SessionStatus s) noexcept {
+    switch (s) {
+    case SessionStatus::Planned:   return "Planned";
+    case SessionStatus::Completed: return "Completed";
+    case SessionStatus::Missed:    return "Missed";
+    case SessionStatus::Cancelled: return "Cancelled";
+    }
+    return "Planned";
+}
+
+SessionStatus sessionStatusFromSql(std::string_view s) noexcept {
+    if (s == "Completed") return SessionStatus::Completed;
+    if (s == "Missed")    return SessionStatus::Missed;
+    if (s == "Cancelled") return SessionStatus::Cancelled;
+    return SessionStatus::Planned;
+}
+
+long long tpToSec(TimePoint tp) noexcept {
+    return std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
+}
+
+TimePoint secToTp(long long sec) noexcept {
+    return TimePoint{std::chrono::duration_cast<TimePoint::duration>(std::chrono::seconds{sec})};
+}
+
+} // namespace
+
+bool SqliteTaskRepository::addFixedEvent(const FixedEvent& event) {
+    if (!db_ || event.id.empty() || event.title.empty() || !event.time.isValid()) return false;
+    const char* sql =
+        "INSERT INTO fixed_events (event_id, title, start_utc_seconds, end_utc_seconds) "
+        "VALUES (?1, ?2, ?3, ?4);";
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return false;
+    StmtPtr stmt(raw);
+    bindText(stmt.get(), 1, event.id);
+    bindText(stmt.get(), 2, event.title);
+    sqlite3_bind_int64(stmt.get(), 3, tpToSec(event.time.start));
+    sqlite3_bind_int64(stmt.get(), 4, tpToSec(event.time.end));
+    return sqlite3_step(stmt.get()) == SQLITE_DONE;
+}
+
+bool SqliteTaskRepository::removeFixedEvent(std::string_view eventId) {
+    if (!db_ || eventId.empty()) return false;
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), "DELETE FROM fixed_events WHERE event_id = ?1;", -1, &raw, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    StmtPtr stmt(raw);
+    bindText(stmt.get(), 1, eventId);
+    return sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db_.get()) > 0;
+}
+
+std::vector<FixedEvent> SqliteTaskRepository::loadFixedEvents() const {
+    std::vector<FixedEvent> out;
+    if (!db_) return out;
+    sqlite3_stmt* raw = nullptr;
+    const char* sql =
+        "SELECT event_id, title, start_utc_seconds, end_utc_seconds "
+        "FROM fixed_events ORDER BY start_utc_seconds ASC, event_id ASC;";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return out;
+    StmtPtr stmt(raw);
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        FixedEvent ev;
+        ev.id = colText(stmt.get(), 0);
+        ev.title = colText(stmt.get(), 1);
+        ev.time = TimeSlot{
+            secToTp(sqlite3_column_int64(stmt.get(), 2)),
+            secToTp(sqlite3_column_int64(stmt.get(), 3))
+        };
+        out.push_back(std::move(ev));
+    }
+    return out;
+}
+
+std::vector<StudySession> SqliteTaskRepository::loadStudySessions() const {
+    std::vector<StudySession> out;
+    if (!db_) return out;
+    sqlite3_stmt* raw = nullptr;
+    const char* sql =
+        "SELECT session_id, task_id, start_utc_seconds, end_utc_seconds, is_locked, status "
+        "FROM study_sessions ORDER BY start_utc_seconds ASC, session_id ASC;";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return out;
+    StmtPtr stmt(raw);
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        StudySession s;
+        s.id = colText(stmt.get(), 0);
+        s.taskId = colText(stmt.get(), 1);
+        s.time = TimeSlot{
+            secToTp(sqlite3_column_int64(stmt.get(), 2)),
+            secToTp(sqlite3_column_int64(stmt.get(), 3))
+        };
+        s.isLocked = sqlite3_column_int(stmt.get(), 4) != 0;
+        s.status = sessionStatusFromSql(colText(stmt.get(), 5));
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+Schedule SqliteTaskRepository::loadConfirmedSchedule() const {
+    Schedule sch;
+    sch.fixedEvents = loadFixedEvents();
+    sch.studySessions = loadStudySessions();
+    return sch;
+}
+
+bool SqliteTaskRepository::saveConfirmedScheduleAtomic(
+    const Schedule& schedule,
+    const std::unordered_map<std::string, std::string>& recoveryLinks,
+    std::optional<DailyStudyWindow> window)
+{
+    WriteTransaction transaction(db_.get());
+    if (!transaction.active) return false;
+
+    // Giữ lại các liên kết phục hồi trước đó nếu chưa truyền đè
+    auto existingLinks = loadRecoveryLinks();
+    for (const auto& [k, v] : recoveryLinks) {
+        existingLinks[k] = v;
+    }
+
+    if (!deleteSchedule(db_.get())) return false;
+    for (const auto& event : schedule.fixedEvents) {
+        if (!addFixedEvent(event)) return false;
+    }
+
+    {
+        const char* ssSql =
+            "INSERT INTO study_sessions (session_id, task_id, start_utc_seconds, end_utc_seconds, "
+            "is_locked, status, recovered_from_session_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7);";
+        sqlite3_stmt* raw = nullptr;
+        if (sqlite3_prepare_v2(db_.get(), ssSql, -1, &raw, nullptr) != SQLITE_OK) return false;
+        StmtPtr stmt(raw);
+        for (const auto& ss : schedule.studySessions) {
+            if (ss.id.empty() || ss.taskId.empty() || !ss.time.isValid()) return false;
+            sqlite3_reset(stmt.get());
+            sqlite3_clear_bindings(stmt.get());
+            bindText(stmt.get(), 1, ss.id);
+            bindText(stmt.get(), 2, ss.taskId);
+            sqlite3_bind_int64(stmt.get(), 3, tpToSec(ss.time.start));
+            sqlite3_bind_int64(stmt.get(), 4, tpToSec(ss.time.end));
+            sqlite3_bind_int(stmt.get(), 5, ss.isLocked ? 1 : 0);
+            bindText(stmt.get(), 6, sessionStatusToSql(ss.status));
+            if (const auto it = existingLinks.find(ss.id); it != existingLinks.end() && !it->second.empty()) {
+                bindText(stmt.get(), 7, it->second);
+            } else {
+                sqlite3_bind_null(stmt.get(), 7);
+            }
+            if (sqlite3_step(stmt.get()) != SQLITE_DONE) return false;
+        }
+    }
+
+    if (window && !saveStudyWindow(*window)) return false;
+    return transaction.commit();
+}
+
+bool SqliteTaskRepository::replaceDemoData(const std::vector<Task>& tasks, const Schedule& schedule,
+                                           const DailyStudyWindow& window) {
+    WriteTransaction transaction(db_.get());
+    if (!transaction.active || !deleteSchedule(db_.get()) || !execSql(db_.get(), "DELETE FROM tasks;")) {
+        return false;
+    }
+    for (const auto& task : tasks) {
+        if (!add(task)) return false;
+    }
+    return saveConfirmedScheduleAtomic(schedule, {}, window) && transaction.commit();
+}
+
+bool SqliteTaskRepository::updateStudySessionStatus(
+    std::string_view sessionId,
+    SessionStatus status,
+    std::optional<bool> isLocked)
+{
+    if (!db_ || sessionId.empty()) return false;
+    const char* sql = isLocked.has_value()
+        ? "UPDATE study_sessions SET status = ?2, is_locked = ?3, "
+          "updated_at_utc = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE session_id = ?1;"
+        : "UPDATE study_sessions SET status = ?2, "
+          "updated_at_utc = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE session_id = ?1;";
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return false;
+    StmtPtr stmt(raw);
+    bindText(stmt.get(), 1, sessionId);
+    bindText(stmt.get(), 2, sessionStatusToSql(status));
+    if (isLocked.has_value()) {
+        sqlite3_bind_int(stmt.get(), 3, *isLocked ? 1 : 0);
+    }
+    return sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db_.get()) > 0;
+}
+
+bool SqliteTaskRepository::moveStudySession(std::string_view sessionId, TimeSlot newSlot) {
+    if (!db_ || sessionId.empty() || !newSlot.isValid()) return false;
+    const char* sql =
+        "UPDATE study_sessions SET start_utc_seconds = ?2, end_utc_seconds = ?3, "
+        "updated_at_utc = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE session_id = ?1;";
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return false;
+    StmtPtr stmt(raw);
+    bindText(stmt.get(), 1, sessionId);
+    sqlite3_bind_int64(stmt.get(), 2, tpToSec(newSlot.start));
+    sqlite3_bind_int64(stmt.get(), 3, tpToSec(newSlot.end));
+    return sqlite3_step(stmt.get()) == SQLITE_DONE && sqlite3_changes(db_.get()) > 0;
+}
+
+std::unordered_map<std::string, std::string> SqliteTaskRepository::loadRecoveryLinks() const {
+    std::unordered_map<std::string, std::string> links;
+    if (!db_) return links;
+    sqlite3_stmt* raw = nullptr;
+    const char* sql =
+        "SELECT session_id, recovered_from_session_id FROM study_sessions "
+        "WHERE recovered_from_session_id IS NOT NULL;";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return links;
+    StmtPtr stmt(raw);
+    while (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        links[colText(stmt.get(), 0)] = colText(stmt.get(), 1);
+    }
+    return links;
+}
+
+void SqliteTaskRepository::clearSchedule() noexcept {
+    WriteTransaction transaction(db_.get());
+    if (transaction.active && deleteSchedule(db_.get())) {
+        (void)transaction.commit();
+    }
+}
+
+bool SqliteTaskRepository::saveStudyWindow(const DailyStudyWindow& window) {
+    if (!db_ || !window.isValid()) return false;
+    nlohmann::json j = {
+        {"start_minutes", window.start.count()},
+        {"end_minutes", window.end.count()},
+        {"utc_offset_minutes", window.utcOffset.count()},
+        {"max_daily_study_minutes", window.maxDailyStudyMinutes
+            ? nlohmann::json(window.maxDailyStudyMinutes->count())
+            : nlohmann::json(nullptr)}
+    };
+    const char* sql =
+        "INSERT INTO app_settings (key, value) VALUES ('study_window', ?1) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value;";
+    sqlite3_stmt* raw = nullptr;
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return false;
+    StmtPtr stmt(raw);
+    const std::string dumped = j.dump();
+    bindText(stmt.get(), 1, dumped);
+    return sqlite3_step(stmt.get()) == SQLITE_DONE;
+}
+
+DailyStudyWindow SqliteTaskRepository::loadStudyWindow() const {
+    DailyStudyWindow win;
+    if (!db_) return win;
+    sqlite3_stmt* raw = nullptr;
+    const char* sql = "SELECT value FROM app_settings WHERE key = 'study_window' LIMIT 1;";
+    if (sqlite3_prepare_v2(db_.get(), sql, -1, &raw, nullptr) != SQLITE_OK) return win;
+    StmtPtr stmt(raw);
+    if (sqlite3_step(stmt.get()) == SQLITE_ROW) {
+        const auto parsed = nlohmann::json::parse(colText(stmt.get(), 0), nullptr, false);
+        if (!parsed.is_discarded() && parsed.is_object()) {
+            DailyStudyWindow candidate;
+            candidate.start = std::chrono::minutes{parsed.value("start_minutes", 480)};
+            candidate.end = std::chrono::minutes{parsed.value("end_minutes", 1320)};
+            candidate.utcOffset = std::chrono::minutes{parsed.value("utc_offset_minutes", 420)};
+            if (parsed.contains("max_daily_study_minutes") && parsed["max_daily_study_minutes"].is_number_integer()) {
+                candidate.maxDailyStudyMinutes = std::chrono::minutes{parsed["max_daily_study_minutes"].get<int>()};
+            }
+            if (candidate.isValid()) {
+                win = candidate;
+            }
+        }
+    }
+    return win;
 }
 
 } // namespace edu_schedule

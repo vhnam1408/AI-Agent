@@ -90,6 +90,7 @@ target_include_directories(scheduler_core PUBLIC
 
 add_executable(ai_agent
     src/main.cpp
+    src/agent/api_cli.cpp
     src/agent/agent_cli.cpp
     src/agent/schedule_cli.cpp
     src/agent/deadline_extractor.cpp
@@ -109,7 +110,12 @@ target_link_libraries(ai_agent PRIVATE
 if(SQLite3_FOUND)
     target_sources(ai_agent PRIVATE
         src/models/sqlite_task_repository.cpp
-        src/models/Task.cpp
+        src/tools/exec_tool.cpp
+        src/tools/file_tool.cpp
+        src/tools/memory_tool.cpp
+        src/tools/task_decomposer.cpp
+        src/tools/task_management_tool.cpp
+        src/tools/web_search_tool.cpp
         src/tools/TaskLookupTool.cpp
         src/tools/ics_exporter_tool.cpp
         src/harness/trajectory.cpp
@@ -152,17 +158,24 @@ add_executable(run_eval
     src/agent/deadline_extractor.cpp
     src/agent/deadline_confirmation.cpp
     src/tools/calculator_tool.cpp
+    src/tools/exec_tool.cpp
+    src/tools/web_search_tool.cpp
     src/tools/memory_tool.cpp
     src/tools/ics_exporter_tool.cpp
+    src/tools/task_decomposer.cpp
+    src/tools/task_management_tool.cpp
+    src/tools/TaskLookupTool.cpp
     src/harness/trajectory.cpp
     src/client/ollama_client.cpp
     src/tools/file_tool.cpp
     src/models/Task.cpp
     src/models/TaskRepository.cpp
+    src/models/sqlite_task_repository.cpp
 )
 if(NOT SQLite3_FOUND)
     find_package(SQLite3 REQUIRED)
 endif()
+target_compile_definitions(run_eval PRIVATE EDUSCHEDULE_HAS_SQLITE=1)
 target_link_libraries(run_eval PRIVATE agent_core scheduler_core CURL::libcurl SQLite::SQLite3)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     target_link_libraries(run_eval PRIVATE stdc++exp)
@@ -332,6 +345,9 @@ if(BUILD_TESTING)
         src/tools/web_search_tool.cpp
     )
     target_link_libraries(web_search_tool_test PRIVATE CURL::libcurl)
+    if(WIN32)
+        target_link_libraries(web_search_tool_test PRIVATE ws2_32)
+    endif()
     add_test(NAME web_search_tool COMMAND web_search_tool_test)
 
     add_executable(ics_exporter_tool_test
@@ -413,7 +429,11 @@ if(BUILD_TESTING)
         src/tools/dependency_dag.cpp
     )
     target_link_libraries(core02_skill_loader_registry_test PRIVATE agent_core)
-    add_test(NAME core02_skill_loader_registry COMMAND core02_skill_loader_registry_test)
+    add_test(
+        NAME core02_skill_loader_registry
+        COMMAND core02_skill_loader_registry_test
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
 
     # R14: 4 benchmark dễ (tính, đọc, ghi, thời gian) + 5 core tools & 3 loại mở rộng trên ToolRegistry thật.
     if(SQLite3_FOUND)
@@ -462,6 +482,10 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter QUIET)
     add_subdirectory(tests/r06)
     if(Python3_Interpreter_FOUND)
+        if(SQLite3_FOUND)
+            add_test(NAME api_sqlite COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/api_sqlite_test.py" $<TARGET_FILE:ai_agent>)
+        endif()
         if(TARGET r19_fixture)
             add_test(NAME r19_cli COMMAND ${Python3_EXECUTABLE}
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/r19/cli_test.py"

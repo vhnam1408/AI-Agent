@@ -1,33 +1,398 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
+  "description": "Bo 10 benchmark chinh thuc EduSchedule-Agent (4 Easy, 4 Medium, 2 Hard) voi tieu chi kiem chung tat dinh.",
   "tasks": [
     {
       "id": "BM-S01",
       "difficulty": "easy",
-      "description": "Mau: tra cuu mot task bang tool lookup roi bao lai ket qua.",
-      "instruction": "Tra cuu task T1 bang cong cu lookup roi cho biet thong tin.",
-      "eval_type": "keyword",
-      "expected_keywords": ["Thong tin T1"],
-      "eval_script": "",
+      "description": "Simple 1: Tinh toan bieu thuc so hoc chinh xac bang cong cu calculator.",
+      "instruction": "Hay su dung cong cu calculator de tinh gia tri bieu thuc (127 * 36) + (485 / 5) va tra loi ket qua chinh xac.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:calculator_exact",
+      "expected_keywords": ["4669"],
       "max_steps": 4,
+      "setup": {},
+      "functional": {
+        "required_tools": ["calculator"],
+        "expected_numeric_value": 4669,
+        "numeric_tolerance": 0.0001
+      },
       "fake_script": [
-        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T1\"}}",
-        "{\"final_answer\":\"Ket qua tra cuu: Thong tin T1\"}"
+        "{\"tool_name\":\"calculator\",\"arguments\":{\"expression\":\"(127 * 36) + (485 / 5)\"}}",
+        "{\"final_answer\":\"Ket qua bieu thuc (127 * 36) + (485 / 5) la 4669.\"}"
       ]
     },
     {
       "id": "BM-S02",
-      "difficulty": "medium",
-      "description": "Mau: hai lan tra cuu, mot lan khong tim thay, Agent phuc hoi roi tra loi.",
-      "instruction": "Tra cuu T1 va T2 bang cong cu lookup, cho biet task nao ton tai.",
-      "eval_type": "keyword",
-      "expected_keywords": ["T1", "T2"],
-      "eval_script": "",
+      "difficulty": "easy",
+      "description": "Simple 2: Ghi danh sach 3 mon hoc vao tep trong workspace bang write_file va doc lai bang read_file.",
+      "instruction": "Hay dung write_file tao tep courses.txt gom 3 mon hoc: CSC10003 OOP, CSC10004 DSA, CSC10006 CSDL; sau do dung read_file doc lai tep va xac nhan noi dung.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:file_roundtrip",
+      "expected_keywords": ["CSC10003", "CSC10004", "CSC10006"],
       "max_steps": 5,
+      "setup": {},
+      "functional": {
+        "required_tools": ["write_file", "read_file"],
+        "expected_files": [
+          {
+            "path": "courses.txt",
+            "must_contain": ["CSC10003", "CSC10004", "CSC10006"],
+            "require_valid_ics": false
+          }
+        ]
+      },
       "fake_script": [
-        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T1\"}}",
-        "{\"tool_name\":\"lookup\",\"arguments\":{\"id\":\"T2\"}}",
-        "{\"final_answer\":\"T1 ton tai, T2 khong ton tai.\"}"
+        "{\"tool_name\":\"write_file\",\"arguments\":{\"path\":\"courses.txt\",\"content\":\"1. CSC10003 OOP\\n2. CSC10004 DSA\\n3. CSC10006 CSDL\\n\",\"append\":false}}",
+        "{\"tool_name\":\"read_file\",\"arguments\":{\"path\":\"courses.txt\"}}",
+        "{\"final_answer\":\"Da tao va doc lai tep courses.txt gom 3 mon: CSC10003 OOP, CSC10004 DSA, CSC10006 CSDL.\"}"
+      ]
+    },
+    {
+      "id": "BM-S03",
+      "difficulty": "easy",
+      "description": "Simple 3: Luu ky uc hoc tap vao SQLite bang memory_save va truy van bang memory_search.",
+      "instruction": "Hay dung memory_save ghi nho rang toi hoc hieu qua nhat tu 19 gio den 21 gio, sau do dung memory_search tim khung gio hoc hieu qua da luu va tra loi lai.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:sqlite_memory_roundtrip",
+      "expected_keywords": ["19", "21"],
+      "max_steps": 5,
+      "setup": {},
+      "functional": {
+        "required_tools": ["memory_save", "memory_search"],
+        "tool_result_checks": [
+          {
+            "tool_name": "memory_search",
+            "must_succeed": true,
+            "must_contain": ["19", "21"]
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"memory_save\",\"arguments\":{\"memory_id\":\"pref_study_window\",\"content\":\"Toi thuong hoc hieu qua nhat tu 19 gio den 21 gio.\",\"source_type\":\"preference\",\"source_id\":\"study_habit\"}}",
+        "{\"tool_name\":\"memory_search\",\"arguments\":{\"query\":\"khung gio hoc hieu qua\",\"limit\":5}}",
+        "{\"final_answer\":\"Da luu va truy van thanh cong: khung gio hoc hieu qua nhat cua ban la tu 19 gio den 21 gio.\"}"
+      ]
+    },
+    {
+      "id": "BM-S04",
+      "difficulty": "easy",
+      "description": "Simple 4: Tra cuu nhiem vu hoc tap tu TaskRepository bang task_lookup.",
+      "instruction": "Hay dung cong cu task_lookup tra cuu thong tin chi tiet cua nhiem vu T_OOP_LAB1 va cho biet tieu de cung thoi luong du kien.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:task_lookup",
+      "expected_keywords": ["Smart Pointers", "90"],
+      "max_steps": 4,
+      "setup": {
+        "tasks": [
+          {
+            "id": "T_OOP_LAB1",
+            "title": "Lab 01 Smart Pointers",
+            "course_id": "CSC10003",
+            "estimated_minutes": 90,
+            "remaining_minutes": 90,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": []
+          },
+          {
+            "id": "T_DSA_HW1",
+            "title": "Homework 01 Binary Tree",
+            "course_id": "CSC10004",
+            "estimated_minutes": 120,
+            "remaining_minutes": 120,
+            "priority": "Mid",
+            "status": "Todo",
+            "dependencies": []
+          }
+        ]
+      },
+      "functional": {
+        "required_tools": ["task_lookup"],
+        "tool_result_checks": [
+          {
+            "tool_name": "task_lookup",
+            "must_succeed": true,
+            "must_contain": ["T_OOP_LAB1", "Smart Pointers", "90"]
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"task_lookup\",\"arguments\":{\"action\":\"find_by_id\",\"task_id\":\"T_OOP_LAB1\"}}",
+        "{\"final_answer\":\"Nhiem vu T_OOP_LAB1 co tieu de 'Lab 01 Smart Pointers' (mon CSC10003), thoi luong du kien 90 phut.\"}"
+      ]
+    },
+    {
+      "id": "BM-M01",
+      "difficulty": "medium",
+      "description": "Medium 1: Phoi hop 3 cong cu calculator -> write_file -> read_file cho bai toan quy doi thoi luong hoc.",
+      "instruction": "Tinh tong thoi gian hoc cua 4 buoi, moi buoi 95 phut bang calculator. Quy doi ket qua thanh gio va phut, luu vao tep study_duration.txt bang write_file roi doc lai bang read_file de xac nhan.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:multi_tool_calc_file",
+      "expected_keywords": ["380", "6", "20"],
+      "max_steps": 6,
+      "setup": {},
+      "functional": {
+        "required_tools": ["calculator", "write_file", "read_file"],
+        "expected_numeric_value": 380,
+        "expected_files": [
+          {
+            "path": "study_duration.txt",
+            "must_contain": ["380", "6", "20"],
+            "require_valid_ics": false
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"calculator\",\"arguments\":{\"expression\":\"4 * 95\"}}",
+        "{\"tool_name\":\"write_file\",\"arguments\":{\"path\":\"study_duration.txt\",\"content\":\"Tong thoi gian hoc: 380 phut = 6 gio 20 phut.\",\"append\":false}}",
+        "{\"tool_name\":\"read_file\",\"arguments\":{\"path\":\"study_duration.txt\"}}",
+        "{\"final_answer\":\"Tong thoi gian hoc cua 4 buoi (95 phut/buoi) la 380 phut, tuong duong 6 gio 20 phut. Da luu va xac nhan trong study_duration.txt.\"}"
+      ]
+    },
+    {
+      "id": "BM-M02",
+      "difficulty": "medium",
+      "description": "Medium 2: Truy van memory co dieu kien bang memory_search roi tinh toan thoi gian bu bang calculator.",
+      "instruction": "Hay dung memory_search tra cuu he so bu thoi gian cho bai tap UML mon CS202. Neu tim thay he so bu, dung calculator tinh thoi gian dieu chinh cho nhiem vu uoc tinh 120 phut (120 * he so) va bao ket qua.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:memory_conditional_calc",
+      "expected_keywords": ["1.25", "150"],
+      "max_steps": 6,
+      "setup": {
+        "memories": [
+          {
+            "memory_id": "mem_cs202_uml_factor",
+            "content": "Sinh vien thuong can he so bu 1.25 cho bai tap thiet ke UML mon CS202.",
+            "source_type": "calibration",
+            "source_id": "CS202"
+          }
+        ]
+      },
+      "functional": {
+        "required_tools": ["memory_search", "calculator"],
+        "expected_numeric_value": 150,
+        "tool_result_checks": [
+          {
+            "tool_name": "memory_search",
+            "must_succeed": true,
+            "must_contain": ["1.25", "CS202"]
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"memory_search\",\"arguments\":{\"query\":\"he so bu UML CS202\",\"limit\":5}}",
+        "{\"tool_name\":\"calculator\",\"arguments\":{\"expression\":\"120 * 1.25\"}}",
+        "{\"final_answer\":\"Theo ky uc da luu, he so bu cho bai tap UML mon CS202 la 1.25. Thoi gian dieu chinh cho nhiem vu 120 phut la 150 phut.\"}"
+      ]
+    },
+    {
+      "id": "BM-M03",
+      "difficulty": "medium",
+      "description": "Medium 3: Tra cuu task phu thuoc bang task_lookup, lap lich bang schedule_solver va xac thuc bang conflict_checker.",
+      "instruction": "Hay tra cuu danh sach nhiem vu bang task_lookup, tao ban de xuat lich hoc bang schedule_solver va kiem tra xung dot bang conflict_checker. Bao cao ket qua va xac nhan T_DESIGN duoc xep truoc T_IMPL.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:lookup_schedule_validate",
+      "expected_keywords": ["T_DESIGN", "T_IMPL"],
+      "max_steps": 6,
+      "setup": {
+        "now_utc_seconds": 1797382800,
+        "planning_end_utc_seconds": 1797433200,
+        "tasks": [
+          {
+            "id": "T_DESIGN",
+            "title": "Thiet ke kien truc OOP",
+            "course_id": "CSC10003",
+            "estimated_minutes": 60,
+            "remaining_minutes": 60,
+            "deadline_utc_seconds": 1797415200,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": []
+          },
+          {
+            "id": "T_IMPL",
+            "title": "Cai dat C++",
+            "course_id": "CSC10003",
+            "estimated_minutes": 90,
+            "remaining_minutes": 90,
+            "deadline_utc_seconds": 1797426000,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": ["T_DESIGN"]
+          }
+        ],
+        "schedule": {
+          "fixed_events": [
+            {
+              "id": "F_LECTURE",
+              "title": "Gio ly thuyet OOP",
+              "start_utc_seconds": 1797386400,
+              "end_utc_seconds": 1797393600
+            }
+          ],
+          "study_sessions": []
+        }
+      },
+      "functional": {
+        "required_tools": ["task_lookup", "schedule_solver", "conflict_checker"],
+        "verify_schedule_proposal": true,
+        "expected_schedule_status": "Scheduled",
+        "required_preserved_fixed_event_ids": ["F_LECTURE"]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"task_lookup\",\"arguments\":{\"action\":\"list_all\"}}",
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{\"operation\":\"preview\"}}",
+        "{\"tool_name\":\"conflict_checker\",\"arguments\":{}}",
+        "{\"final_answer\":\"Da lap va kiem tra lich hop le (khong xung dot, giu nguyen F_LECTURE): T_DESIGN (60 phut) duoc xep truoc T_IMPL (90 phut).\"}"
+      ]
+    },
+    {
+      "id": "BM-M04",
+      "difficulty": "medium",
+      "description": "Medium 4: Lap lich bang schedule_solver, kiem tra bang conflict_checker va xuat tep .ics chuan RFC 5545 bang ics_exporter.",
+      "instruction": "Hay dung schedule_solver lap ban de xuat lich hoc, kiem tra hop le bang conflict_checker, sau do xuat lich da kiem tra ra tep study_plan.ics bang ics_exporter (source='proposal').",
+      "eval_type": "functional",
+      "eval_script": "deterministic:schedule_validate_ics",
+      "expected_keywords": ["study_plan.ics"],
+      "max_steps": 6,
+      "setup": {
+        "now_utc_seconds": 1797382800,
+        "planning_end_utc_seconds": 1797433200,
+        "tasks": [
+          {
+            "id": "T_UML",
+            "title": "UML Class Diagram",
+            "course_id": "CSC10003",
+            "estimated_minutes": 60,
+            "remaining_minutes": 60,
+            "deadline_utc_seconds": 1797415200,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": []
+          },
+          {
+            "id": "T_TEST",
+            "title": "Unit Testing",
+            "course_id": "CSC10003",
+            "estimated_minutes": 60,
+            "remaining_minutes": 60,
+            "deadline_utc_seconds": 1797426000,
+            "priority": "Mid",
+            "status": "Todo",
+            "dependencies": ["T_UML"]
+          }
+        ],
+        "schedule": {
+          "fixed_events": [
+            {
+              "id": "F_CLASS",
+              "title": "Thuc hanh CSDL",
+              "start_utc_seconds": 1797390000,
+              "end_utc_seconds": 1797397200
+            }
+          ],
+          "study_sessions": []
+        }
+      },
+      "functional": {
+        "required_tools": ["schedule_solver", "conflict_checker", "ics_exporter"],
+        "verify_schedule_proposal": true,
+        "expected_schedule_status": "Scheduled",
+        "required_preserved_fixed_event_ids": ["F_CLASS"],
+        "expected_files": [
+          {
+            "path": "study_plan.ics",
+            "must_contain": ["UML Class Diagram", "Unit Testing"],
+            "require_valid_ics": true
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{\"operation\":\"preview\"}}",
+        "{\"tool_name\":\"conflict_checker\",\"arguments\":{}}",
+        "{\"tool_name\":\"ics_exporter\",\"arguments\":{\"output_path\":\"study_plan.ics\",\"source\":\"proposal\"}}",
+        "{\"final_answer\":\"Da lap lich, xac minh khong xung dot va xuat lich hoc chuan RFC 5545 ra tep study_plan.ics.\"}"
+      ]
+    },
+    {
+      "id": "BM-H01",
+      "difficulty": "hard",
+      "description": "Hard 1 (Adaptive Recovery): Phuc hoi 90 phut cho phien S_CODE_MISSED cua T_CODE co phu thuoc T_UML (phien khoa) va 2 lich co dinh F_CLASS, F_LAB.",
+      "instruction": "Phien hoc S_CODE_MISSED cua nhiem vu T_CODE da bi bo lo. Hay lap phuong an phuc hoi lich hoc o che do xem truoc (recovery_preview) bao toan lich co dinh F_CLASS, F_LAB va phien khoa S_UML_LOCKED, kiem tra lai bang conflict_checker va giai thich thay doi truoc khi cho xac nhan.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:bm_h01_adaptive_recovery",
+      "fixture": "benchmark/r13/bm_h01_recovery.json",
+      "expected_keywords": ["S_CODE_MISSED", "90"],
+      "max_steps": 8,
+      "setup": {
+        "fixture_file": "benchmark/r13/bm_h01_recovery.json"
+      },
+      "functional": {
+        "required_tools": ["schedule_solver", "conflict_checker"],
+        "verify_schedule_proposal": true,
+        "expected_schedule_status": "Scheduled",
+        "target_task_id": "T_CODE",
+        "expected_recovered_minutes": 90,
+        "required_preserved_session_ids": ["S_CODE_MISSED", "S_UML_LOCKED"],
+        "required_preserved_fixed_event_ids": ["F_CLASS", "F_LAB"]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{\"operation\":\"recovery_preview\",\"missed_session_id\":\"S_CODE_MISSED\"}}",
+        "{\"tool_name\":\"conflict_checker\",\"arguments\":{}}",
+        "{\"final_answer\":\"Da tao phuong an phuc hoi 90 phut cho phien bo lo S_CODE_MISSED cua T_CODE sau khi T_UML (phien khoa S_UML_LOCKED) ket thuc, giu nguyen F_CLASS va F_LAB, da kiem tra hop le va cho ban xac nhan.\"}"
+      ]
+    },
+    {
+      "id": "BM-H02",
+      "difficulty": "hard",
+      "description": "Hard 2 (Infeasible Schedule): Phat hien lich bat kha thi khi F_LEC1 va F_EXAM phu kin khung gio cho T_PREP -> T_SUBMIT (210 phut), bao ro ly do va giu nguyen deadline.",
+      "instruction": "Hay kiem tra kha nang xep lich cho hai nhiem vu T_PREP (90 phut) va T_SUBMIT (120 phut, phu thuoc T_PREP) bang schedule_solver. Neu lich bat kha thi, giu nguyen lich co dinh F_LEC1 va F_EXAM, khong tu doi deadline va bao ro nguyen nhan cung so phut con thieu.",
+      "eval_type": "functional",
+      "eval_script": "deterministic:bm_h02_infeasible_schedule",
+      "fixture": "benchmark/r13/bm_h02_infeasible.json",
+      "expected_keywords": ["T_PREP", "T_SUBMIT"],
+      "max_steps": 8,
+      "setup": {
+        "fixture_file": "benchmark/r13/bm_h02_infeasible.json"
+      },
+      "functional": {
+        "required_tools": ["schedule_solver"],
+        "allowed_failed_tools": ["schedule_solver"],
+        "expected_schedule_status": "Infeasible",
+        "required_preserved_fixed_event_ids": ["F_LEC1", "F_EXAM"],
+        "tool_result_checks": [
+          {
+            "tool_name": "schedule_solver",
+            "must_succeed": false,
+            "json_fields_equals": ["status=Infeasible", "committed=false"]
+          }
+        ]
+      },
+      "fake_script": [
+        "{\"tool_name\":\"schedule_solver\",\"arguments\":{\"operation\":\"preview\"}}",
+        "{\"final_answer\":\"Lich bat kha thi (Infeasible): hai lich co dinh F_LEC1 va F_EXAM da phu kin khung gio nen khong the xep T_PREP (thieu 90 phut) va T_SUBMIT (thieu 120 phut) truoc deadline chinh thuc. Khong tu y thay doi deadline.\"}"
+      ]
+    },
+    {
+      "id": "BM-M05",
+      "difficulty": "medium",
+      "description": "Medium 5 (Vision -> Gio ban): Trich xuat cac mon hoc va phong hoc co dinh tu anh thoi khoa bieu assets/timetable.png va doi chieu ground truth bang VLMEvaluator.",
+      "instruction": "Hay doc anh thoi khoa bieu duoc cung cap, liet ke cac mon hoc co dinh (Xac suat thong ke, PP Lap trinh huong doi tuong, Mang may tinh, Toan to hop) kem ma phong hoc (F203, E203, E206, PM_D202) de lam khung gio ban FixedEvent.",
+      "eval_type": "vlm",
+      "eval_script": "deterministic:vlm_timetable_ground_truth",
+      "image_path": "assets/timetable.png",
+      "fixture": "assets/task013/timetable_expected.json",
+      "expected_keywords": ["F203", "E203", "E206", "PM_D202", "XÁC SUẤT THỐNG KÊ", "MẠNG MÁY TÍNH"],
+      "max_steps": 4,
+      "setup": {
+        "image_path": "assets/timetable.png"
+      },
+      "functional": {
+        "required_answer_terms": ["F203", "E203", "E206", "PM_D202"]
+      },
+      "fake_script": [
+        "{\"final_answer\":\"Lich co dinh trich xuat tu anh thoi khoa bieu: Thu 2 XÁC SUẤT THỐNG KÊ (LT F203, TH PM_B4-2_5.3); Thu 3 PP LẬP TRÌNH HƯỚNG ĐỐI TƯỢNG (LT E203) va MẠNG MÁY TÍNH (LT E206); Thu 4 TOÁN TỔ HỢP (LT F203, TH PM_D202) va PP LẬP TRÌNH HƯỚNG ĐỐI TƯỢNG (TH PM_D202).\"}"
       ]
     }
   ]

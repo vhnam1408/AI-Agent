@@ -89,6 +89,12 @@ int main() {
         check(okUpdate && sameTask(repo.findById("T2"), updated), "update() cập nhật dữ liệu chính xác");
         check(!repo.update(Task{"GHOST", "", "", std::nullopt, 30, 30, Priority::Mid, TaskStatus::Todo, {}}), "update() từ chối ID lạ");
 
+        Task dependent = updated;
+        dependent.dependencies = {"T3"};
+        check(repo.update(dependent), "Có thể lưu nhiệm vụ phụ thuộc T3");
+        check(!repo.remove("T3") && sameTask(repo.findById("T2"), dependent) && repo.exists("T3"),
+              "T05: chặn xóa task còn được tham chiếu và giữ nguyên quan hệ phụ thuộc");
+        check(repo.update(updated), "Có thể bỏ phụ thuộc T3");
         const bool okRemove = repo.remove("T3");
         const bool okRemoveAgain = !repo.remove("T3");
         check(okRemove && okRemoveAgain && repo.count() == 2, "remove() xóa đúng Task");
@@ -117,6 +123,52 @@ int main() {
         check(searchRes.success && searchRes.message.find("OOP") != std::string::npos, "Bảng memories vẫn nguyên vẹn");
     }
     std::cout << "  [PASS] 3. Dùng chung tệp SQLite với MemoryTool & đa hình ITaskRepository\n";
+
+    const TimePoint start{std::chrono::seconds{1800000000}};
+    const TimeSlot original{start, start + std::chrono::hours{1}};
+    const TimeSlot moved{original.end, original.end + std::chrono::minutes{30}};
+    {
+        SqliteTaskRepository repo(dbPath);
+        check(repo.add(t1), "Create task for confirmed schedule");
+        check(!repo.loadStudyWindow().maxDailyStudyMinutes, "Default window has no daily limit");
+        DailyStudyWindow window;
+        window.start = std::chrono::hours{9};
+        window.maxDailyStudyMinutes = std::chrono::minutes{180};
+        check(repo.saveStudyWindow(window), "Save study window");
+        window.maxDailyStudyMinutes = std::chrono::minutes{0};
+        check(!repo.saveStudyWindow(window), "Reject invalid limit");
+        check(repo.addFixedEvent({"F1", "Lecture", original}), "Add fixed event");
+        Schedule schedule = repo.loadConfirmedSchedule();
+        schedule.studySessions.push_back({"S1", t1.id, moved});
+        check(repo.saveConfirmedScheduleAtomic(schedule, {{"S1", "missed"}}), "Save recovery link");
+        check(repo.saveConfirmedScheduleAtomic(schedule), "Replace schedule and retain recovery link");
+        schedule.fixedEvents.clear();
+        schedule.studySessions.push_back({"S2", "unknown", original});
+        check(!repo.saveConfirmedScheduleAtomic(schedule), "Rollback on missing task");
+        check(!repo.replaceDemoData({t2, t2}, {}, {}), "Rollback interrupted demo reset");
+        check(repo.exists(t1.id) && !repo.exists(t2.id), "Keep original tasks after failed reset");
+    }
+    {
+        SqliteTaskRepository repo(dbPath);
+        const auto window = repo.loadStudyWindow();
+        check(window.start == std::chrono::hours{9} && window.maxDailyStudyMinutes == std::chrono::minutes{180},
+              "Study window persists across connections");
+        const auto schedule = repo.loadConfirmedSchedule();
+        check(schedule.fixedEvents.size() == 1 && schedule.fixedEvents.front().id == "F1" &&
+              schedule.studySessions.size() == 1 && repo.loadRecoveryLinks().at("S1") == "missed",
+              "Failed replacement preserves both tables and recovery links");
+        check(repo.removeFixedEvent("F1"), "Remove fixed event");
+        check(repo.moveStudySession("S1", original), "Move study session");
+        check(repo.updateStudySessionStatus("S1", SessionStatus::Planned, true), "Lock study session");
+        check(repo.updateStudySessionStatus("S1", SessionStatus::Completed), "Update status");
+        const auto sessions = repo.loadStudySessions();
+        check(sessions.size() == 1 && sessions.front().status == SessionStatus::Completed &&
+              sessions.front().isLocked && sessions.front().time.start == start, "Keep lock and moved time");
+        repo.clearSchedule();
+        check(repo.loadStudySessions().empty() && repo.loadFixedEvents().empty() && repo.exists(t1.id),
+              "Clearing schedule preserves tasks");
+    }
+    std::cout << "  [PASS] 4. Confirmed schedule, recovery, rollback and study window\n";
 
     std::filesystem::remove(dbPath, ec);
     std::filesystem::remove(sharedDbPath, ec);

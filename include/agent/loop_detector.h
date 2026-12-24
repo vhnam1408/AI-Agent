@@ -127,6 +127,9 @@ public:
     // Xóa sạch lịch sử để tái sử dụng cho lượt chạy mới
     void reset() noexcept { history_.clear(); }
 
+    [[nodiscard]] const Config& config() const noexcept { return config_; }
+    [[nodiscard]] std::size_t historySize() const noexcept { return history_.size(); }
+
 private:
     size_t criticalPairs() const noexcept {
         return std::max({size_t{2}, config_.warning_threshold, config_.critical_threshold / 2 + 1});

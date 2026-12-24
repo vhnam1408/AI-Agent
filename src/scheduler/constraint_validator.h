@@ -20,14 +20,24 @@ struct DailyStudyWindow {
     std::chrono::minutes start{std::chrono::hours{8}};
     std::chrono::minutes end{std::chrono::hours{22}};
     std::chrono::minutes utcOffset{std::chrono::hours{7}};
+    // Tùy chọn (REM-503): giới hạn tổng phút học/ngày (nullopt = không giới hạn, tương thích ngược).
+    std::optional<std::chrono::minutes> maxDailyStudyMinutes{std::nullopt};
 
     [[nodiscard]]
     bool isValid() const noexcept {
-        return start >= std::chrono::minutes{0}
+        const bool baseValid = start >= std::chrono::minutes{0}
             && start < end
             && end <= std::chrono::hours{24}
             && utcOffset >= -std::chrono::hours{12}
             && utcOffset <= std::chrono::hours{14};
+        if (!baseValid) {
+            return false;
+        }
+        if (maxDailyStudyMinutes.has_value()) {
+            return *maxDailyStudyMinutes > std::chrono::minutes{0}
+                && *maxDailyStudyMinutes <= std::chrono::hours{24};
+        }
+        return true;
     }
 };
 

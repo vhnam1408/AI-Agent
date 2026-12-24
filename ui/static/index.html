@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduSchedule-Agent — Trợ lý lập kế hoạch học tập</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">E</div>
+        <div class="brand-text">
+          <div class="brand-title">EduSchedule-Agent</div>
+          <div class="brand-subtitle">Trợ lý lập kế hoạch học tập cho sinh viên</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" role="tablist" aria-label="Điều hướng chính">
+        <button class="nav-tab active" data-tab="overview" role="tab" aria-selected="true">Tổng quan</button>
+        <button class="nav-tab" data-tab="assistant" role="tab" aria-selected="false">Trợ lý AI</button>
+        <button class="nav-tab" data-tab="tasks" role="tab" aria-selected="false">Nhiệm vụ &amp; Trích xuất</button>
+        <button class="nav-tab" data-tab="calendar" role="tab" aria-selected="false">Lịch học &amp; Xuất ICS</button>
+        <button class="nav-tab" data-tab="recovery" role="tab" aria-selected="false">Phục hồi &amp; Giả định</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <span id="hdr-dataset-badge" class="pill pill-neutral">Dữ liệu chính</span>
+        <span id="hdr-ai-pill" class="pill pill-offline">Ngoại tuyến</span>
+        <button id="btn-open-advanced" class="btn btn-outline btn-sm" title="Tùy chọn nâng cao">Nâng cao</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1: TỔNG QUAN ==================== -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Tổng nhiệm vụ</div>
+          <div id="kpi-total-tasks" class="kpi-value">0</div>
+          <div class="kpi-sub">Tất cả nhiệm vụ của bạn</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Đang chờ hoàn thành</div>
+          <div id="kpi-pending-tasks" class="kpi-value kpi-primary">0</div>
+          <div class="kpi-sub">Nhiệm vụ chưa hoàn thành</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Buổi học đã xác nhận</div>
+          <div id="kpi-confirmed-sessions" class="kpi-value kpi-green">0</div>
+          <div class="kpi-sub">Đã kiểm tra xung đột</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Đề xuất chờ duyệt</div>
+          <div id="kpi-pending-proposals" class="kpi-value kpi-orange">0</div>
+          <div class="kpi-sub">Chờ bạn xác nhận</div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Trạng thái Trợ lý AI &amp; Kết nối</h2>
+              <p class="muted">Kết nối trợ lý AI để lập kế hoạch học tập thông minh</p>
+            </div>
+            <div class="btn-group">
+              <button id="btn-probe" class="btn btn-primary btn-sm">Kiểm tra kết nối</button>
+              <button id="btn-refresh" class="btn btn-outline btn-sm">Làm mới</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="sel-backend">Chế độ trợ lý</label>
+            <select id="sel-backend" class="input">
+              <option value="offline">Chế độ ngoại tuyến</option>
+              <option value="local_ollama">Trợ lý trên máy</option>
+              <option value="kaggle_remote">Qwen4 — Trợ lý trực tuyến</option>
+            </select>
+          </div>
+
+          <div id="backend-status-box" class="status-box">Đang kiểm tra trạng thái kết nối...</div>
+
+          <div class="btn-group mt-12">
+            <button id="btn-open-conn-modal" class="btn btn-outline btn-sm">Cấu hình kết nối</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Bộ dữ liệu làm việc</h2>
+              <p class="muted">Trải nghiệm các tính năng mà không ảnh hưởng đến dữ liệu cá nhân.</p>
+            </div>
+          </div>
+          <div class="dataset-pills">
+            <button class="dataset-btn active" data-dataset="primary">Dữ liệu chính</button>
+            <button class="dataset-btn" data-dataset="demo_scheduling">Mẫu lập lịch</button>
+            <button class="dataset-btn" data-dataset="demo_recovery">Mẫu phục hồi</button>
+          </div>
+          <p class="muted small mt-12">
+            Khi chuyển sang <strong>Mẫu lập lịch</strong> hoặc <strong>Mẫu phục hồi</strong>, dữ liệu cá nhân của bạn luôn được giữ nguyên.
+          </p>
+          <div class="mt-12">
+            <button id="btn-reseed-demo" class="btn btn-outline btn-sm hidden">Khôi phục dữ liệu mẫu</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="overdue-alert-card" class="card alert-card hidden">
+        <div class="card-header">
+          <h2>Cảnh báo trễ hạn</h2>
+        </div>
+        <div id="overdue-list"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h2>Hạn chót sắp tới</h2>
+            <button class="btn btn-ghost btn-sm" data-goto-tab="tasks">Quản lý nhiệm vụ</button>
+          </div>
+          <div id="overview-deadlines" class="list-stack"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Lịch học đã xác nhận</h2>
+            <button class="btn btn-ghost btn-sm" data-goto-tab="calendar">Mở Lịch học</button>
+          </div>
+          <div id="overview-sessions" class="list-stack"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: TRỢ LÝ AI ==================== -->
+    <section id="tab-assistant" class="tab-panel">
+      <div class="card chat-shell">
+        <div class="card-header">
+          <div>
+            <h2>Trợ lý AI EduSchedule</h2>
+            <p class="muted">Hỏi đáp, quản lý bài tập và lập lịch học tập thông minh bằng tiếng Việt</p>
+          </div>
+          <div class="btn-group">
+            <span id="chat-capability-badge" class="pill pill-neutral">Chế độ ngoại tuyến</span>
+            <button id="btn-clear-chat" class="btn btn-outline btn-sm">Xóa hội thoại</button>
+          </div>
+        </div>
+
+        <div class="prompt-chips">
+          <button class="chip" data-prompt="Tính tổng thời gian cho 4 buổi học, mỗi buổi 95 phút.">Tính tổng thời gian học</button>
+          <button class="chip" data-prompt="Xem giúp tôi danh sách tất cả nhiệm vụ đang có và tóm tắt ưu tiên.">Xem nhiệm vụ hiện có</button>
+          <button class="chip" data-prompt="Hãy lập đề xuất lịch học tối ưu cho các nhiệm vụ hiện tại và kiểm tra xung đột giúp tôi.">Lập lịch &amp; kiểm tra xung đột</button>
+          <button class="chip" data-prompt="Ghi nhớ giúp tôi rằng tôi học hiệu quả nhất từ 18:00 đến 22:00.">Lưu khung giờ học yêu thích</button>
+          <button id="btn-web-search" class="chip" type="submit" form="chat-form">Tìm tài liệu web</button>
+        </div>
+
+        <div id="chat-messages" class="chat-messages"></div>
+
+        <div id="chat-upload-preview" class="upload-preview hidden"></div>
+
+        <form id="chat-form" class="chat-composer">
+          <label class="btn btn-outline btn-sm file-btn" title="Đính kèm tệp văn bản hoặc hình ảnh">
+            Đính kèm
+            <input id="chat-file-input" type="file" accept=".txt,.md,.png,.jpg,.jpeg" hidden />
+          </label>
+          <textarea id="chat-input" class="input chat-textarea" rows="2" placeholder="Nhập yêu cầu của bạn bằng tiếng Việt... (Enter để gửi, Shift+Enter xuống dòng)"></textarea>
+          <button id="btn-send-chat" type="submit" class="btn btn-primary">Gửi</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: NHIỆM VỤ & TRÍCH XUẤT ==================== -->
+    <section id="tab-tasks" class="tab-panel">
+      <div class="grid-tasks">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Danh sách nhiệm vụ</h2>
+              <p class="muted">Quản lý bài tập, đồ án, thứ tự ưu tiên và hạn nộp của bạn</p>
+            </div>
+            <button id="btn-new-task" class="btn btn-primary btn-sm">+ Thêm nhiệm vụ</button>
+          </div>
+
+          <div class="filter-bar">
+            <input id="task-search" class="input" type="search" placeholder="Tìm theo tên nhiệm vụ hoặc môn học..." />
+            <select id="task-filter-status" class="input">
+              <option value="">Tất cả trạng thái</option>
+              <option value="Todo">Đang chờ</option>
+              <option value="InProgress">Đang thực hiện</option>
+              <option value="Done">Hoàn thành</option>
+              <option value="Blocked">Đang bị chặn</option>
+            </select>
+            <select id="task-filter-priority" class="input">
+              <option value="">Tất cả ưu tiên</option>
+              <option value="High">Cao</option>
+              <option value="Mid">Trung bình</option>
+              <option value="Low">Thấp</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Môn học</th>
+                  <th>Tiêu đề</th>
+                  <th>Ưu tiên</th>
+                  <th>Thời lượng</th>
+                  <th>Hạn nộp</th>
+                  <th>Yêu cầu trước</th>
+                  <th>Trạng thái</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="tasks-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Trích xuất từ Văn bản / Tệp / Ảnh</h2>
+              <p class="muted">Nhập thông báo môn học hoặc tải tệp lên để tự động tạo danh sách cần duyệt</p>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="extract-text-input">Nội dung thông báo bài tập hoặc lịch học</label>
+            <textarea id="extract-text-input" class="input" rows="3" placeholder="Ví dụ: Nộp báo cáo OOP vào ngày 20/12/2026 lúc 17:00, dự kiến cần 2 giờ..."></textarea>
+          </div>
+          <div class="btn-group">
+            <button id="btn-extract-text" class="btn btn-primary btn-sm">Trích xuất thông tin</button>
+            <label class="btn btn-outline btn-sm file-btn">
+              Tải tệp văn bản / Ảnh
+              <input id="extract-file-input" type="file" accept=".txt,.md,.png,.jpg,.jpeg" hidden />
+            </label>
+            <button id="btn-add-extract-row" class="btn btn-outline btn-sm">+ Thêm dòng</button>
+          </div>
+
+          <div id="extract-image-preview" class="image-preview hidden"></div>
+
+          <div class="mt-16">
+            <div class="subhead">Bảng duyệt thông tin trước khi lưu</div>
+            <div class="table-wrap">
+              <table class="data-table compact-table">
+                <thead>
+                  <tr>
+                    <th>Loại</th>
+                    <th>Môn học</th>
+                    <th>Tiêu đề / Nội dung</th>
+                    <th>Ngày</th>
+                    <th>Bắt đầu / Hạn</th>
+                    <th>Kết thúc / Phút</th>
+                    <th>Phòng / Ghi chú</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="extract-tbody"></tbody>
+              </table>
+            </div>
+            <div class="confirm-bar mt-12">
+              <label class="checkbox-label">
+                <input id="chk-confirm-extract" type="checkbox" />
+                <span>Tôi đã kiểm tra kỹ ngày, giờ và xác nhận lưu</span>
+              </label>
+              <button id="btn-commit-extract" class="btn btn-primary btn-sm">Xác nhận và lưu</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: LỊCH HỌC & XUẤT ICS ==================== -->
+    <section id="tab-calendar" class="tab-panel">
+      <div class="calendar-layout">
+        <aside class="calendar-sidebar">
+          <div class="card">
+            <div class="mini-cal-header">
+              <button id="mini-prev" class="btn btn-ghost btn-xs" aria-label="Tháng trước">&lt;</button>
+              <strong id="mini-month-label">—</strong>
+              <button id="mini-next" class="btn btn-ghost btn-xs" aria-label="Tháng sau">&gt;</button>
+            </div>
+            <div id="mini-calendar-grid" class="mini-cal-grid"></div>
+          </div>
+
+          <div class="card">
+            <h3>Bộ lọc &amp; Chú thích</h3>
+            <div class="legend-list">
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="fixed" checked /><span class="dot dot-blue"></span>Lịch cố định</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="study" checked /><span class="dot dot-violet"></span>Tự học</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="completed" checked /><span class="dot dot-green"></span>Hoàn thành</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="missed" checked /><span class="dot dot-orange"></span>Đã bỏ lỡ</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="locked" checked /><span class="dot dot-gray"></span>Đã khóa</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="proposal" checked /><span class="dot dot-dashed"></span>Lịch đề xuất</label>
+              <label class="legend-item"><input type="checkbox" class="cal-filter" value="deadline" checked /><span class="dot dot-red"></span>Hạn chót</label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Lập lịch học tự động</h3>
+            <div class="form-grid-2">
+              <div class="form-row">
+                <label for="inp-win-start">Bắt đầu</label>
+                <input id="inp-win-start" class="input" type="time" value="08:00" />
+              </div>
+              <div class="form-row">
+                <label for="inp-win-end">Kết thúc</label>
+                <input id="inp-win-end" class="input" type="time" value="22:00" />
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="inp-max-daily">Giới hạn tự học mỗi ngày (phút)</label>
+              <input id="inp-max-daily" class="input" type="number" min="30" max="1440" step="30" placeholder="Để trống nếu không giới hạn" />
+            </div>
+            <div class="form-row">
+              <label for="inp-plan-days">Số ngày lập kế hoạch</label>
+              <input id="inp-plan-days" class="input" type="number" min="1" max="60" value="14" />
+            </div>
+            <div class="btn-stack">
+              <button id="btn-generate-proposal" class="btn btn-primary">Tạo lịch đề xuất</button>
+              <button id="btn-add-fixed-event" class="btn btn-outline btn-sm">+ Thêm lịch cố định</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Xuất tệp lịch (.ics)</h3>
+            <div class="form-row">
+              <label for="sel-ics-scope">Phạm vi xuất</label>
+              <select id="sel-ics-scope" class="input">
+                <option value="all">Toàn bộ lịch đã lưu</option>
+                <option value="fixed_events">Chỉ lịch cố định</option>
+                <option value="study_sessions">Chỉ các buổi tự học</option>
+              </select>
+            </div>
+            <button id="btn-export-ics" class="btn btn-outline w-full">Xuất &amp; Tải tệp lịch (.ics)</button>
+            <div id="ics-result-note" class="muted small mt-8"></div>
+          </div>
+        </aside>
+
+        <div class="calendar-main">
+          <div id="proposal-banner" class="card proposal-banner hidden">
+            <div class="proposal-banner-head">
+              <div>
+                <strong>Lịch đề xuất đang chờ bạn xác nhận</strong>
+                <div id="proposal-summary-text" class="muted small"></div>
+              </div>
+              <div class="btn-group">
+                <button id="btn-confirm-proposal" class="btn btn-primary btn-sm">Xác nhận &amp; Lưu lịch</button>
+                <button id="btn-reject-proposal" class="btn btn-outline btn-sm">Từ chối</button>
+              </div>
+            </div>
+            <div id="proposal-reasons" class="small mt-8"></div>
+          </div>
+
+          <div class="card calendar-card">
+            <div class="cal-toolbar">
+              <div class="btn-group">
+                <button id="cal-today" class="btn btn-outline btn-sm">Hôm nay</button>
+                <button id="cal-prev" class="btn btn-ghost btn-sm" aria-label="Khoảng trước">&lt;</button>
+                <button id="cal-next" class="btn btn-ghost btn-sm" aria-label="Khoảng sau">&gt;</button>
+                <h2 id="cal-range-label" class="cal-title">—</h2>
+              </div>
+              <div class="segmented" role="group" aria-label="Chế độ xem lịch">
+                <button class="seg-btn" data-cal-view="day">Ngày</button>
+                <button class="seg-btn active" data-cal-view="week">Tuần</button>
+                <button class="seg-btn" data-cal-view="month">Tháng</button>
+              </div>
+            </div>
+
+            <div id="calendar-viewport" class="cal-viewport"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: PHỤC HỒI & GIẢ ĐỊNH ==================== -->
+    <section id="tab-recovery" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Phục hồi buổi học đã bỏ lỡ</h2>
+              <p class="muted">Đánh dấu buổi học bỏ lỡ để tự động sắp xếp lịch bù mà vẫn đúng hạn nộp</p>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="sel-session-to-miss">1. Đánh dấu buổi học đã bỏ lỡ</label>
+            <div class="inline-row">
+              <select id="sel-session-to-miss" class="input"></select>
+              <button id="btn-mark-missed" class="btn btn-outline btn-sm">Đánh dấu bỏ lỡ</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="sel-missed-session">2. Chọn buổi bỏ lỡ để tìm lịch bù</label>
+            <div class="inline-row">
+              <select id="sel-missed-session" class="input"></select>
+              <button id="btn-recovery-preview" class="btn btn-primary btn-sm">Tạo lịch bù đề xuất</button>
+            </div>
+          </div>
+
+          <div id="recovery-preview-box" class="recovery-box hidden">
+            <div class="recovery-metrics" id="recovery-metrics"></div>
+            <div class="grid-2 mt-12">
+              <div>
+                <div class="subhead">Lịch hiện tại</div>
+                <div id="recovery-before-list" class="list-stack"></div>
+              </div>
+              <div>
+                <div class="subhead">Lịch đề xuất mới</div>
+                <div id="recovery-after-list" class="list-stack"></div>
+              </div>
+            </div>
+            <div id="recovery-validation-note" class="mt-12 small"></div>
+            <div class="btn-group mt-12">
+              <button id="btn-commit-recovery" class="btn btn-primary btn-sm">Xác nhận &amp; Lưu lịch bù</button>
+              <button id="btn-reject-recovery" class="btn btn-outline btn-sm">Từ chối phương án</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Mô phỏng kế hoạch (Giả định)</h2>
+              <p class="muted">Thử thêm bài tập hoặc đổi khung giờ rảnh mà không làm thay đổi lịch chính của bạn</p>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label for="wi-task-title">Thêm nhiệm vụ giả định (tùy chọn)</label>
+            <input id="wi-task-title" class="input" type="text" placeholder="Ví dụ: Ôn thi giữa kỳ Hệ điều hành" />
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="wi-task-mins">Thời lượng (phút)</label>
+              <input id="wi-task-mins" class="input" type="number" min="30" step="30" value="120" />
+            </div>
+            <div class="form-row">
+              <label for="wi-task-days">Hạn sau (ngày)</label>
+              <input id="wi-task-days" class="input" type="number" min="1" max="30" value="3" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="wi-win-start">Giờ rảnh bắt đầu</label>
+              <input id="wi-win-start" class="input" type="time" value="18:00" />
+            </div>
+            <div class="form-row">
+              <label for="wi-win-end">Giờ rảnh kết thúc</label>
+              <input id="wi-win-end" class="input" type="time" value="22:00" />
+            </div>
+          </div>
+          <div class="form-grid-2">
+            <div class="form-row">
+              <label for="wi-max-daily">Giới hạn phút mỗi ngày</label>
+              <input id="wi-max-daily" class="input" type="number" min="30" max="1440" step="30" value="180" />
+            </div>
+            <div class="form-row">
+              <label for="wi-miss-session">Giả định bỏ lỡ buổi</label>
+              <select id="wi-miss-session" class="input"></select>
+            </div>
+          </div>
+
+          <div class="btn-group">
+            <button id="btn-run-whatif" class="btn btn-primary btn-sm">Chạy mô phỏng</button>
+            <button id="btn-clear-whatif" class="btn btn-outline btn-sm">Hủy mô phỏng</button>
+          </div>
+
+          <div id="whatif-result" class="mt-12"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== ADVANCED DRAWER ==================== -->
+  <aside id="advanced-drawer" class="drawer hidden" aria-label="Tùy chọn nâng cao">
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2>Tùy chọn nâng cao</h2>
+          <p class="muted small">Đánh giá hệ thống và thông tin chẩn đoán kỹ thuật</p>
+        </div>
+        <button id="btn-close-advanced" class="btn btn-ghost btn-sm">Đóng</button>
+      </div>
+      <div class="drawer-body">
+        <div class="card">
+          <div class="card-header">
+            <h3>Đánh giá hiệu năng hệ thống</h3>
+            <div class="btn-group">
+              <button id="btn-bench-offline" class="btn btn-primary btn-sm">Chạy kiểm tra ngoại tuyến</button>
+              <button id="btn-bench-live" class="btn btn-outline btn-sm">Chạy kiểm tra trực tuyến</button>
+            </div>
+          </div>
+          <div id="benchmark-summary" class="muted small">Nhấn để kiểm tra chất lượng hoạt động của bộ kịch bản đánh giá.</div>
+          <div id="benchmark-table-wrap" class="table-wrap mt-12"></div>
+        </div>
+
+        <div class="card mt-16">
+          <details id="tech-details-toggle" class="tech-details">
+            <summary class="tech-details-summary">Chi tiết kỹ thuật</summary>
+            <div id="tech-details-content" class="mt-12"></div>
+          </details>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MODALS ==================== -->
+  <div id="modal-root" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modal-backdrop"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="modal-title">—</h3>
+        <button id="modal-close" class="btn btn-ghost btn-sm">Đóng</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

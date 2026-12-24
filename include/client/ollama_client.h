@@ -67,10 +67,6 @@ public:
 
     // Tạo Client với model, URL, timeout và tùy chọn sinh từ config.
     explicit OllamaClient(LLMConfig config);
-    // Credentials stay outside get_config() and are dropped on reconfiguration.
-    void set_basic_auth(std::string username, std::string password);
-    void use_kaggle_environment();
-    void set_json_mode(bool enabled) noexcept { json_mode_ = enabled; }
 
     // Hủy Client; CurlHandle tự giải phóng HTTP handle thông qua deleter.
     ~OllamaClient() override = default;
@@ -92,13 +88,39 @@ public:
         const std::vector<ChatMessage>& messages,
         const std::vector<ToolDefinition>& tools);
 
+    // Giao diện đa hình native tool calling cho AgentLoop (tương thích Ollama & Strata Bridge).
+    [[nodiscard]] NativeToolChatResult chat_with_native_tools(
+        const std::vector<ChatMessage>& messages,
+        const std::vector<NativeToolSpec>& tools) override;
+
+    // Truy vấn metadata & capabilities từ POST /api/show (có cache theo URL + model).
+    [[nodiscard]] std::expected<ModelCapabilities, LLMError>
+    query_capabilities() override;
+
+    // Đọc danh sách model từ GET /api/tags hoặc GET /api/ps.
+    [[nodiscard]] std::expected<std::vector<ModelSummary>, LLMError>
+    list_tags();
+    [[nodiscard]] std::expected<std::vector<ModelSummary>, LLMError>
+    list_running();
+
     // Thay cấu hình dùng cho các request tiếp theo.
     void              set_config(const LLMConfig& config) override;
+    void              set_basic_auth(std::string username, std::string password);
+    void              use_kaggle_environment();
+    void              set_json_mode(bool enabled);
     // Trả tham chiếu chỉ đọc tới cấu hình hiện tại của Client.
     [[nodiscard]] const LLMConfig& get_config() const noexcept override;
 
+    // Xác định CA bundle hợp lệ theo thứ tự: configured_path -> CURL_CA_BUNDLE -> SSL_CERT_FILE.
+    // Trả chuỗi rỗng nếu không có cấu hình/env (dùng mặc định hệ thống của libcurl).
+    // Trả unexpected nếu đường dẫn được cung cấp không tồn tại, không phải file thường hoặc không đọc được.
+    [[nodiscard]] static std::expected<std::string, std::string>
+    resolve_ca_bundle(std::string_view configured_path = {});
+
+    // Trả đường dẫn CA bundle mặc định biên dịch sẵn trong libcurl (có thể rỗng trên MSYS2/OpenSSL).
+    [[nodiscard]] static std::string default_libcurl_cainfo();
+
 private:
-    std::string auth_user_, auth_password_;
 
     // Ghép role, content, ảnh Base64 và tùy chọn model thành payload /api/chat.
     [[nodiscard]] nlohmann::json
@@ -110,9 +132,30 @@ private:
         CURLcode    curl_code   = CURLE_OK;
     };
 
+    // GET tới url và thu body, HTTP status cùng mã lỗi libcurl.
+    [[nodiscard]] HttpResult
+    http_get(const std::string& url);
+
     // POST json_body tới url và thu body, HTTP status cùng mã lỗi libcurl.
     [[nodiscard]] HttpResult
     http_post(const std::string& url, const std::string& json_body);
+
+    // Thiết lập các option libcurl dùng chung cho GET/POST (TLS, CA bundle, Basic Auth, redirect, timeout).
+    void configure_common_curl_options(CURL* curl, const std::string& url,
+                                       std::string& ca_bundle_storage,
+                                       std::string& response_buffer,
+                                       const CurlSlist& headers) const;
+
+    // Chuẩn hóa base_url (bỏ dấu '/' cuối và hậu tố '/api/chat' nếu caller truyền URL đầy đủ).
+    [[nodiscard]] std::string normalized_base_url() const;
+
+    // Kiểm tra capability vision trước khi gửi ảnh nếu backend đã công bố capabilities không có "vision".
+    [[nodiscard]] std::expected<void, LLMError>
+    check_multimodal_capability(const std::vector<ChatMessage>& messages);
+
+    // Parse danh sách model từ phản hồi GET /api/tags hoặc GET /api/ps.
+    [[nodiscard]] std::expected<std::vector<ModelSummary>, LLMError>
+    fetch_model_list(std::string_view endpoint_path);
 
     // Kiểm tra kết quả HTTP, giải mã response và gắn thời gian request vào metadata.
     [[nodiscard]] LLMResult
@@ -133,9 +176,12 @@ private:
     [[nodiscard]] CurlSlist build_headers() const;
 
     LLMConfig  m_config;  ///< Cấu hình hiện tại
-    bool json_mode_ = false;
 
     CurlHandle m_curl;
+
+    // Cache kết quả POST /api/show theo (base_url, model_name), xóa khi set_config().
+    std::optional<ModelCapabilities> m_cached_capabilities;
+    std::string m_cached_cap_key;
 };
 
 } // namespace edu_schedule

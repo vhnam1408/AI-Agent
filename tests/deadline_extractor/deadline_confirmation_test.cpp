@@ -139,6 +139,23 @@ int main(int argc, char** argv) {
         });
     }
     // Không chọn ngày tuyệt đối khi cùng câu còn có lựa chọn thời gian tương đối.
+    test("iso_day_keeps_both_digits_when_model_truncates_date_text", [&] {
+        const std::string source = "Nộp Báo cáo OOP 2026-12-24 lúc 23:59.";
+        ExtractionRequest request{{"t05-iso", source, {}}, std::nullopt, "Asia/Ho_Chi_Minh"};
+        auto item = item_json(source);
+        item["date_text"] = "2026-12-2";
+        const auto result = DeadlineExtractor::parse_response(
+            Json{{"items", Json::array({item})}}.dump(), request);
+        require(result.has_value(), "Failed to parse response with truncated date_text");
+        require(result->items[0].when.local_date == "2026-12-24", "ISO day was truncated");
+        require(!result->items[0].deadline, "An omitted time still needs confirmation");
+
+        const auto full = extract_fixture(source);
+        const auto utc = std::chrono::sys_days{std::chrono::year{2026}/12/24} +
+                         std::chrono::hours{16} + std::chrono::minutes{59};
+        require(full.items[0].deadline == utc, "Complete ISO deadline did not retain date and time");
+    });
+
     test("relative_text_alongside_absolute_date_is_not_auto_selected", [&] {
         DeadlineConfirmation session(extract_fixture(complete + " hoặc tuần sau."), 0);
         require_pending(session);

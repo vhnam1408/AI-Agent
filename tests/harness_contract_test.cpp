@@ -448,6 +448,289 @@ int main() {
     }
     std::cout << "[PASS] Tach roi StepHook sau runTask.\n";
 
+    // 11. REM-301: FunctionalEvaluator (positive + negative tests) & Strategy Factory
+    {
+        FunctionalEvaluator funcEval;
+        DispatchingEvaluator dispatcher;
+
+        // 11a. Strategy Factory selection & unknown eval_type error
+        check(createEvaluator("keyword")->name() == "KeywordEvaluator", "Factory keyword");
+        check(createEvaluator("functional")->name() == "FunctionalEvaluator", "Factory functional");
+        check(createEvaluator("vlm")->name() == "VLMEvaluator", "Factory vlm");
+        bool threwUnknown = false;
+        try {
+            (void)createEvaluator("bogus");
+        } catch (const std::invalid_argument&) {
+            threwUnknown = true;
+        }
+        check(threwUnknown, "Factory must throw on unknown eval_type");
+
+        // 11b. Negative: Task with NO deterministic criteria must NOT false-positive PASS
+        {
+            Trajectory t("F_EMPTY_CRIT", "m");
+            t.setSuccess(true);
+            t.setFinalAnswer("I finished everything!");
+            BenchmarkTask noCritTask;
+            noCritTask.id = "F_EMPTY_CRIT";
+            noCritTask.eval_type = "functional";
+            noCritTask.max_steps = 4;
+            const auto r = funcEval.evaluate(t, noCritTask);
+            check(!r.passed && r.score == 0.0,
+                  "FunctionalEvaluator must reject task with missing deterministic criteria");
+        }
+
+        // 11c. Calculator positive vs wrong numeric value vs fake answer without tool call
+        BenchmarkTask calcTask;
+        calcTask.id = "F_CALC";
+        calcTask.eval_type = "functional";
+        calcTask.max_steps = 4;
+        calcTask.functional.required_tools = {"calculator"};
+        calcTask.functional.expected_numeric_value = 4669.0;
+
+        {
+            Trajectory good("F_CALC", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "calculator";
+            s.tool_result = "4669";
+            s.tool_success = true;
+            good.addStep(s);
+            good.setSuccess(true);
+            good.setFinalAnswer("Ket qua la 4,669.");
+            const auto r = dispatcher.evaluate(good, calcTask);
+            check(r.passed && r.score == 1.0, "Correct calculator trajectory must PASS");
+        }
+        {
+            Trajectory wrongNum("F_CALC", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "calculator";
+            s.tool_result = "4669";
+            s.tool_success = true;
+            wrongNum.addStep(s);
+            wrongNum.setSuccess(true);
+            wrongNum.setFinalAnswer("Ket qua la 9999.");
+            const auto r = funcEval.evaluate(wrongNum, calcTask);
+            check(!r.passed && r.score < 1.0, "Wrong numeric final answer must FAIL");
+        }
+        {
+            Trajectory fakeClaim("F_CALC", "m");
+            fakeClaim.setSuccess(true);
+            fakeClaim.setFinalAnswer("Da tinh xong: 4669.");
+            const auto r = funcEval.evaluate(fakeClaim, calcTask);
+            check(!r.passed, "Fake claim without calling required calculator tool must FAIL");
+        }
+        {
+            Trajectory toolFailed("F_CALC", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "calculator";
+            s.tool_result = "Division by zero";
+            s.tool_success = false;
+            toolFailed.addStep(s);
+            toolFailed.setSuccess(true);
+            toolFailed.setFinalAnswer("4669");
+            const auto r = funcEval.evaluate(toolFailed, calcTask);
+            check(!r.passed, "Failed required tool must FAIL");
+        }
+
+        // 11d. File & ICS artifact checks: missing file vs valid ICS
+        const auto artWs = outDir / "eval_artifacts";
+        std::filesystem::create_directories(artWs, ec);
+        BenchmarkTask icsTask;
+        icsTask.id = "F_ICS";
+        icsTask.eval_type = "functional";
+        icsTask.max_steps = 5;
+        icsTask.workspace_dir = artWs;
+        icsTask.functional.required_tools = {"ics_exporter"};
+        icsTask.functional.expected_files = {{"study.ics", {"Study OOP"}, true}};
+
+        Trajectory icsTraj("F_ICS", "m");
+        Step icsStep;
+        icsStep.step_id = 1;
+        icsStep.action_type = "tool_call";
+        icsStep.tool_name = "ics_exporter";
+        icsStep.tool_result = "Exported 1 event";
+        icsStep.tool_success = true;
+        icsTraj.addStep(icsStep);
+        icsTraj.setSuccess(true);
+        icsTraj.setFinalAnswer("Da xuat file study.ics");
+
+        check(!funcEval.evaluate(icsTraj, icsTask).passed, "Missing artifact file must FAIL");
+
+        const auto day = std::chrono::sys_days{std::chrono::year{2026} / std::chrono::December / 16};
+        const std::vector<IcsEvent> evs = {{
+            "u1@eduschedule", "Study OOP", "Review patterns",
+            {day + std::chrono::hours{1}, day + std::chrono::hours{2}}
+        }};
+        check(IcsExporter::saveToFile(artWs / "study.ics", evs), "Write valid ICS");
+        check(funcEval.evaluate(icsTraj, icsTask).passed, "Valid ICS artifact must PASS");
+
+        // 11e. Schedule verification: invalid JSON & overlapping sessions must FAIL
+        BenchmarkTask schedTask;
+        schedTask.id = "F_SCHED";
+        schedTask.eval_type = "functional";
+        schedTask.max_steps = 5;
+        schedTask.functional.required_tools = {"schedule_solver"};
+        schedTask.functional.verify_schedule_proposal = true;
+        schedTask.functional.expected_schedule_status = "Scheduled";
+        schedTask.functional.target_task_id = "T_CODE";
+        schedTask.functional.expected_recovered_minutes = 90;
+
+        {
+            Trajectory badJson("F_SCHED", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "schedule_solver";
+            s.tool_result = "not-json";
+            s.tool_success = true;
+            badJson.addStep(s);
+            badJson.setSuccess(true);
+            badJson.setFinalAnswer("Scheduled!");
+            check(!funcEval.evaluate(badJson, schedTask).passed, "Invalid solver JSON must FAIL");
+        }
+        {
+            Trajectory overlap("F_SCHED", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "schedule_solver";
+            s.tool_success = true;
+            s.tool_result = Json({
+                {"preview_only", true},
+                {"committed", false},
+                {"status", "Scheduled"},
+                {"tasks", {{{"task_id", "T_CODE"}, {"official_deadline_utc_seconds", 20000}}}},
+                {"proposed_schedule", {
+                    {"fixed_events", {{{"id", "F1"}, {"start_utc_seconds", 1000}, {"end_utc_seconds", 5000}}}},
+                    {"study_sessions", {{{"id", "S1"}, {"task_id", "T_CODE"}, {"start_utc_seconds", 2000}, {"end_utc_seconds", 8000}, {"status", "Planned"}}}}
+                }}
+            }).dump();
+            overlap.addStep(s);
+            overlap.setSuccess(true);
+            overlap.setFinalAnswer("Scheduled 100 minutes.");
+            check(!funcEval.evaluate(overlap, schedTask).passed, "Overlapping schedule must FAIL");
+        }
+        // Negative test: DAG dependency order violation must FAIL FunctionalEvaluator
+        {
+            BenchmarkTask dagTask = schedTask;
+            dagTask.functional.expected_recovered_minutes.reset();
+            dagTask.functional.required_preserved_fixed_event_ids.clear();
+            dagTask.functional.max_daily_study_minutes = 120;
+
+            Trajectory badDag("F_DAG", "m");
+            Step s;
+            s.step_id = 1;
+            s.action_type = "tool_call";
+            s.tool_name = "schedule_solver";
+            s.tool_success = true;
+            s.tool_result = Json({
+                {"preview_only", true},
+                {"committed", false},
+                {"status", "Scheduled"},
+                {"tasks", {
+                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", Json::array()}},
+                    {{"task_id", "T_B"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", {"T_A"}}}
+                }},
+                {"proposed_schedule", {
+                    {"fixed_events", Json::array()},
+                    {"study_sessions", {
+                        {{"id", "S_B"}, {"task_id", "T_B"}, {"start_utc_seconds", 10000}, {"end_utc_seconds", 13600}, {"status", "Planned"}},
+                        {{"id", "S_A"}, {"task_id", "T_A"}, {"start_utc_seconds", 13600}, {"end_utc_seconds", 17200}, {"status", "Planned"}}
+                    }}
+                }}
+            }).dump();
+            badDag.addStep(s);
+            badDag.setSuccess(true);
+            badDag.setFinalAnswer("Scheduled T_B before T_A.");
+            const auto dagRes = funcEval.evaluate(badDag, dagTask);
+            check(!dagRes.passed && dagRes.failure_reason.find("DAG") != std::string::npos,
+                  "Swapped DAG dependency order must FAIL FunctionalEvaluator");
+
+            // Exceeding max_daily_study_minutes must FAIL
+            Trajectory overDaily("F_DAILY", "m");
+            Step s2 = s;
+            s2.tool_result = Json({
+                {"preview_only", true},
+                {"committed", false},
+                {"status", "Scheduled"},
+                {"tasks", {
+                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", Json::array()}}
+                }},
+                {"proposed_schedule", {
+                    {"fixed_events", Json::array()},
+                    {"study_sessions", {
+                        {{"id", "S_1"}, {"task_id", "T_A"}, {"start_utc_seconds", 10000}, {"end_utc_seconds", 20800}, {"status", "Planned"}}
+                    }}
+                }}
+            }).dump();
+            overDaily.addStep(s2);
+            overDaily.setSuccess(true);
+            overDaily.setFinalAnswer("Scheduled 180m in one day.");
+            const auto dailyRes = funcEval.evaluate(overDaily, dagTask);
+            check(!dailyRes.passed && dailyRes.failure_reason.find("max_daily_study_minutes") != std::string::npos,
+                  "Exceeding max_daily_study_minutes must FAIL FunctionalEvaluator");
+        }
+        // Negative & positive tests for VLMEvaluator ground-truth enforcement
+        {
+            VLMEvaluator vlmEval;
+            BenchmarkTask vlmNoGt{"VLM_NO_GT", "d", "i", "vlm", "", {}, 4, "medium"};
+            Trajectory tOk("VLM_NO_GT", "m");
+            tOk.setSuccess(true);
+            tOk.setFinalAnswer("Some arbitrary non-empty vision description.");
+            check(!vlmEval.evaluate(tOk, vlmNoGt).passed,
+                  "VLMEvaluator must NOT pass when ground truth criteria are missing");
+
+            BenchmarkTask vlmGt{"VLM_GT", "d", "i", "vlm", "", {"F203", "E203"}, 4, "medium"};
+            check(!vlmEval.evaluate(tOk, vlmGt).passed,
+                  "VLMEvaluator must FAIL when answer misses ground-truth rooms");
+
+            Trajectory tGood("VLM_GT", "m");
+            tGood.setSuccess(true);
+            tGood.setFinalAnswer("Phong F203 va E203 duoc trich xuat chinh xac.");
+            check(vlmEval.evaluate(tGood, vlmGt).passed,
+                  "VLMEvaluator must PASS when ground truth matches");
+
+            // Kiểm chứng UTF-8 tiếng Việt không phân biệt hoa/thường cho ca thực tế BM-M05 trên Kaggle (qwen3.8:27b Vision)
+            BenchmarkTask bmM05{
+                "BM-M05", "Vision -> Gio ban", "Doc anh thoi khoa bieu", "vlm",
+                "deterministic:vlm_timetable_ground_truth",
+                {"F203", "E203", "E206", "PM_D202", "XÁC SUẤT THỐNG KÊ", "MẠNG MÁY TÍNH"},
+                4, "medium"
+            };
+            bmM05.functional.required_answer_terms = {"F203", "E203", "E206", "PM_D202"};
+
+            Trajectory tKaggleVision("BM-M05", "qwen3.8:27b");
+            Step vStep{};
+            vStep.step_id = 1;
+            vStep.action_type = "final_answer";
+            tKaggleVision.addStep(vStep);
+            tKaggleVision.setSuccess(true);
+            tKaggleVision.setFinalAnswer(
+                "**Thứ 2**\n- [LT] Xác Suất Thống Kê — Phòng F203 (CS2)\n"
+                "**Thứ 3**\n- [LT] PP Lập Trình Hướng Đối Tượng — Phòng E203 (CS2)\n"
+                "- [LT] Mạng Máy Tính — Phòng E206 (CS2)\n"
+                "**Thứ 4**\n- [LT] Toán Tổ Hợp — Phòng F203 (CS2)\n"
+                "- [TH] PP Lập Trình Hướng Đối Tượng — Phòng PM_D202 (CS2)");
+            const auto bmM05Res = vlmEval.evaluate(tKaggleVision, bmM05);
+            check(bmM05Res.passed && bmM05Res.score == 1.0,
+                  "VLMEvaluator must match UTF-8 Vietnamese Title Case ('Xác Suất Thống Kê', 'Mạng Máy Tính') against uppercase expected_keywords");
+
+            // Đảm bảo vẫn FAIL khi thực sự thiếu tên môn học tiếng Việt
+            Trajectory tMissingCourse("BM-M05", "qwen3.8:27b");
+            tMissingCourse.addStep(vStep);
+            tMissingCourse.setSuccess(true);
+            tMissingCourse.setFinalAnswer("Phòng F203, E203, E206, PM_D202 của môn Xác suất thống kê.");
+            check(!vlmEval.evaluate(tMissingCourse, bmM05).passed,
+                  "VLMEvaluator must still FAIL when 'MẠNG MÁY TÍNH' is genuinely absent");
+        }
+    }
+    std::cout << "[PASS] REM-301 FunctionalEvaluator & VLMEvaluator positive/negative tests & Strategy factory.\n";
+
     std::filesystem::remove_all(outDir, ec);
     std::cout << "=== TAT CA TEST HARNESS CONTRACT DA VUOT QUA ===\n";
     return 0;

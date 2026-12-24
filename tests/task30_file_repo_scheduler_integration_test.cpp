@@ -281,7 +281,9 @@ void testOverConstrainedScheduleHandling() {
     } else {
         require(solverResult.success,
                 "A partial proposal is a successful tool call with incomplete status");
-        require(solverResult.message.find("Reason:") != std::string::npos,
+        require(solverResult.message.find("Reason:") != std::string::npos
+                    || solverResult.message.find("\"reason\"") != std::string::npos
+                    || solverResult.message.find("\"reasons\"") != std::string::npos,
                 "Partial result should explain why the task could not be completed");
     }
 

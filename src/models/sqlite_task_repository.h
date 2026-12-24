@@ -1,23 +1,30 @@
 #pragma once
 
 #include "TaskRepository.h"
+#include "../scheduler/constraint_validator.h"
 
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 struct sqlite3;
 
 namespace edu_schedule {
 
 // ============================================================================
-// SqliteTaskRepository: Kho lưu trữ Task bền vững trên SQLite (TASK-20)
+// SqliteTaskRepository: Kho lưu trữ bền vững trên SQLite (Tasks, FixedEvents,
+// StudySessions đã xác nhận & cấu hình StudyWindow)
 //
 // Cài đặt đầy đủ hợp đồng ITaskRepository để thay thế tương thích (Liskov) cho
 // InMemoryTaskRepository mà không cần sửa đổi tầng nghiệp vụ hay các Tool khác:
 // - Quản lý vòng đời kết nối sqlite3* và sqlite3_stmt* tự động bằng RAII.
-// - Sử dụng 100% Prepared Statements để chống SQL Injection tuyệt đối.
-// - Đảm bảo toàn vẹn giao dịch (Transaction) và khóa ngoại (Foreign Keys).
+// - Dùng prepared statements cho tham số truy vấn.
+// - Đảm bảo toàn vẹn giao dịch (Transaction/Rollback) và khóa ngoại (Foreign Keys).
 // ============================================================================
 class SqliteTaskRepository final : public ITaskRepository {
 public:
@@ -40,6 +47,36 @@ public:
     [[nodiscard]] bool exists(std::string_view id) const noexcept override;
     [[nodiscard]] std::size_t count() const noexcept override;
     void clear() noexcept override;
+
+    // ── Lưu trữ bền vững lịch đã xác nhận (FixedEvent & StudySession) ────────
+    bool addFixedEvent(const FixedEvent& event);
+    bool removeFixedEvent(std::string_view eventId);
+    [[nodiscard]] std::vector<FixedEvent> loadFixedEvents() const;
+
+    [[nodiscard]] std::vector<StudySession> loadStudySessions() const;
+    [[nodiscard]] Schedule loadConfirmedSchedule() const;
+
+    // Lưu nguyên tử (atomic transaction + rollback) toàn bộ lịch đã được ConstraintValidator xác minh.
+    bool saveConfirmedScheduleAtomic(
+        const Schedule& schedule,
+        const std::unordered_map<std::string, std::string>& recoveryLinks = {},
+        std::optional<DailyStudyWindow> window = std::nullopt);
+
+    bool replaceDemoData(const std::vector<Task>& tasks, const Schedule& schedule,
+                         const DailyStudyWindow& window);
+
+    bool updateStudySessionStatus(
+        std::string_view sessionId,
+        SessionStatus status,
+        std::optional<bool> isLocked = std::nullopt);
+
+    bool moveStudySession(std::string_view sessionId, TimeSlot newSlot);
+    [[nodiscard]] std::unordered_map<std::string, std::string> loadRecoveryLinks() const;
+    void clearSchedule() noexcept;
+
+    // ── Lưu trữ cấu hình khung giờ học & giới hạn phút/ngày ─────────────────
+    bool saveStudyWindow(const DailyStudyWindow& window);
+    [[nodiscard]] DailyStudyWindow loadStudyWindow() const;
 
 private:
     struct DbDeleter {
