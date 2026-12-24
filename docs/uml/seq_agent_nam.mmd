@@ -1,0 +1,133 @@
+%% U01 - UML Class Diagram: Kien truc Agent Core, Client, LoopDetector & Web UI (tag v1.0-demo)
+%% Doi chieu 100% ma nguon: ui/server.py, src/agent/api_cli.cpp, include/agent/agent_loop.h,
+%% include/agent/loop_detector.h, src/agent/ToolRegistry.h, src/agent/SkillLoader.h,
+%% include/client/llm_client.h, include/client/ollama_client.h
+
+classDiagram
+    direction TB
+
+    class WebUIServer {
+        <<ui/server.py>>
+        - ai_agent_bin : Path
+        - backend_mode : str
+        - dataset : str
+        + call_cpp_api(payload) dict
+        + full_state() dict
+        + update_backend_config(body) dict
+    }
+
+    class ApiCli {
+        <<src/agent/api_cli.cpp>>
+        + run_api_application(argc, argv) int
+        + buildLlmConfig(req) LLMConfig
+        + handleAgentChat(goal, maxSteps) Json
+    }
+
+    class AgentLoop {
+        <<Template Method>>
+        - llm_client_ : shared_ptr~LLMClient~
+        - max_steps_ : int
+        - loop_detector_ : LoopDetector
+        - tool_registry_ : ToolRegistry*
+        - skill_loader_ : const SkillLoader*
+        - step_hook_ : StepHook
+        - active_tool_mode_ : ToolCallingMode
+        + run(user_goal) string
+        + setToolCallingMode(mode) void
+        + setToolRegistry(registry) void
+        + setSkillLoader(loader) void
+        + setStepHook(hook) void
+        + lastResult() AgentRunResult
+        # observe(input) string*
+        # think(step, obs) optional~AgentDecision~*
+        # act(decision) ToolResult*
+        # isTerminal(decision, step) bool*
+        # onFinished(answer) void*
+    }
+
+    class LLMClient {
+        <<interface>>
+        + chat(messages) LLMResult*
+        + chat_with_native_tools(messages, tools) NativeToolChatResult*
+        + query_capabilities() expected~ModelCapabilities, LLMError~*
+        + set_config(config) void*
+        + get_config() LLMConfig*
+    }
+
+    class OllamaClient {
+        - m_config : LLMConfig
+        - m_curl : CurlHandle
+        - m_cached_capabilities : optional~ModelCapabilities~
+        + chat(messages) LLMResult
+        + chat_with_native_tools(messages, tools) NativeToolChatResult
+        + query_capabilities() expected~ModelCapabilities, LLMError~
+        + list_tags() expected~ModelSummaries, LLMError~
+        + set_basic_auth(username, password) void
+    }
+
+    class LoopDetector {
+        - config_ : Config
+        - history_ : deque~string~
+        + recordAction(signature) void
+        + checkLoop() LoopCheckResult
+        + recordAndCheck(signature) LoopCheckResult
+        + reset() void
+    }
+
+    class ToolRegistry {
+        <<Default-Deny Registry>>
+        - tools_ : unordered_map~string, unique_ptr~ITool~~
+        - allowedTools_ : unordered_set~string~
+        - deniedTools_ : unordered_set~string~
+        - taskRepository_ : shared_ptr~ITaskRepository~
+        - executionHook_ : ToolExecutionHook
+        + registerTool(tool) void
+        + allowTool(name) void
+        + denyTool(name) void
+        + isToolAllowed(name) bool
+        + execute(name, input) ToolResult
+        + exportToolsSchemaJson() string
+    }
+
+    class ITool {
+        <<interface>>
+        + name() string_view*
+        + description() string_view*
+        + schema() string_view*
+        + execute(input) ToolResult*
+    }
+
+    class SkillLoader {
+        - skillsDir_ : path
+        + load(filename) optional~Skill~
+        + loadAll() map~string, Skill~
+        + selectSkills(goal) vector~Skill~
+    }
+
+    class AgentRunResult {
+        + status : AgentStatus
+        + answer : string
+        + steps : int
+        + tool_calls : int
+        + success() bool
+    }
+
+    class StepEvent {
+        + step_index : int
+        + decision : optional~AgentDecision~
+        + tool_result : optional~ToolResult~
+        + terminal_status : optional~AgentStatus~
+        + duration_ms : long long
+    }
+
+    WebUIServer --> ApiCli : subprocess JSON
+    ApiCli --> AgentLoop : invokes run(goal)
+    ApiCli ..> OllamaClient : create_llm_client(cfg)
+    AgentLoop --> LLMClient : shared_ptr
+    LLMClient <|.. OllamaClient : implements
+    AgentLoop *-- LoopDetector : owns
+    AgentLoop --> ToolRegistry : borrows*
+    AgentLoop --> SkillLoader : borrows const*
+    ToolRegistry o-- ITool : owns unique_ptr
+    AgentLoop ..> AgentRunResult : produces
+    AgentLoop ..> StepEvent : emits via StepHook
