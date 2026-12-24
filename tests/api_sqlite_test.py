@@ -31,6 +31,20 @@ def run(binary, data):
     before = hashlib.sha256(primary.read_bytes()).hexdigest()
     print("primary.db SHA-256 before", before)
 
+    goal = "Nộp bài tập lớn OOP môn CSC10003 vào thứ Sáu tuần sau, khoảng 120 phút."
+    workspace_files = sorted(path for path in data.rglob("*.ics"))
+    response = check_response(app.call_cpp_api({"op": "agent_chat", "goal": goal}))
+    assert response["needs_confirmation"] is True
+    assert response["stop_reason"] == "deadline_confirmation_required"
+    assert "YYYY-MM-DD" in response["answer"] and response["tool_calls"] == 0
+    assert hashlib.sha256(primary.read_bytes()).hexdigest() == before
+    assert sorted(path for path in data.rglob("*.ics")) == workspace_files
+    assert check_response(app.full_state())["tasks"] == tasks
+    print("PASS BUG-DEMO-01: asked for a date before any tool calls or writes")
+
+    explicit = app.call_cpp_api({"op": "agent_chat", "goal": goal.replace("thứ Sáu tuần sau", "2026-12-24")})
+    assert explicit["error_code"] == "OFFLINE_MODE", "Explicit date must reach the regular chat flow"
+
     for dataset, limit, sessions in [("demo_scheduling", 180, 0), ("demo_recovery", 240, 2)]:
         state = check_response(app.switch_dataset(dataset, reseed=True))
         assert app.db_path_for() == data / (dataset + ".db")

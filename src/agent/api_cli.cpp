@@ -38,6 +38,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -419,6 +420,25 @@ int run_api_application(int argc, char* argv[]) {
         }
 
         const std::string op = req["op"].get<std::string>();
+        if (op == "agent_chat") {
+            const auto goal = req.at("goal").get<std::string>();
+            static const std::regex deadlineIntent(
+                R"(deadline|\bdue\b|nộp|NỘP|\bnop\b|hạn|HẠN)", std::regex::icase);
+            static const std::regex relativeDeadline(
+                R"((?:tuần|TUẦN|tuan)\s+(?:sau|tới|TỚI|toi|này|NÀY|nay)|\bnext\s+(?:week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b)",
+                std::regex::icase);
+            // Return before opening SQLite or exposing any tool to the model.
+            if (std::regex_search(goal, deadlineIntent) && std::regex_search(goal, relativeDeadline)) {
+                return emit({
+                    {"ok", true}, {"needs_confirmation", true},
+                    {"stop_reason", "deadline_confirmation_required"},
+                    {"answer", "Bạn xác nhận giúp ngày nộp cụ thể theo YYYY-MM-DD. "
+                               "Vui lòng gửi lại yêu cầu đầy đủ và thay cụm ngày tương đối bằng ngày đã xác nhận. "
+                               "Mình chưa lưu nhiệm vụ hoặc xuất lịch."},
+                    {"steps", 0}, {"tool_calls", 0}, {"events", Json::array()}
+                }, 0);
+            }
+        }
         const std::filesystem::path skillsDir = findRepoResource(argv[0], "skills", true);
         const std::filesystem::path mockSearchPath = findRepoResource(argv[0], std::filesystem::path("assets") / "mock_web_search.json", false);
 

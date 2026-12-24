@@ -1,0 +1,59 @@
+{
+  "task_id": "BM-H01",
+  "difficulty": "hard",
+  "model": "qwen4-35b-a3b",
+  "success": true,
+  "total_tokens": 7753,
+  "total_time_ms": 30373,
+  "final_answer": "Ket qua solver: Scheduled. No schedule conflicts found. Burnout score: 12/100",
+  "steps": [
+    {
+      "step_id": 1,
+      "thought": "Goi cong cu",
+      "action": {
+        "type": "tool_call",
+        "tool": "schedule_solver",
+        "args": "{\"missed_session_id\":\"S_CODE_MISSED\",\"operation\":\"recovery_preview\"}"
+      },
+      "tool_result": "{\"committed\":false,\"display_timezone\":\"UTC+07:00\",\"error\":null,\"operation\":\"recovery_preview\",\"planning_window\":{\"end_utc_seconds\":1797242400,\"start_utc_seconds\":1797217200},\"preview_only\":true,\"proposed_schedule\":{\"fixed_events\":[{\"end_utc_seconds\":1797228000,\"id\":\"F_CLASS\",\"start_utc_seconds\":1797222600,\"title\":\"Lich hoc He dieu hanh\"},{\"end_utc_seconds\":1797235200,\"id\":\"F_LAB\",\"start_utc_seconds\":1797231600,\"title\":\"Thuc hanh Mang may tinh\"}],\"study_sessions\":[{\"end_utc_seconds\":1797220800,\"id\":\"S_UML_LOCKED\",\"is_locked\":true,\"start_utc_seconds\":1797217200,\"status\":\"Planned\",\"task_id\":\"T_UML\"},{\"end_utc_seconds\":1797217200,\"id\":\"S_CODE_MISSED\",\"is_locked\":false,\"start_utc_seconds\":1797211800,\"status\":\"Missed\",\"task_id\":\"T_CODE\"},{\"end_utc_seconds\":1797222600,\"id\":\"session-T_CODE-1\",\"is_locked\":false,\"start_utc_seconds\":1797220800,\"status\":\"Planned\",\"task_id\":\"T_CODE\"},{\"end_utc_seconds\":1797231600,\"id\":\"session-T_CODE-2\",\"is_locked\":false,\"start_utc_seconds\":1797228000,\"status\":\"Planned\",\"task_id\":\"T_CODE\"}]},\"reasons\":[\"Recovery preview for Missed session S_CODE_MISSED; confirmation is required before commit\",\"Task T_CODE: recovered 90 minutes; retained Planned 0 minutes\"],\"requires_confirmation\":true,\"schema_version\":1,\"status\":\"Scheduled\",\"tasks\":[{\"official_deadline_utc_seconds\":1797238800,\"remaining_minutes\":90,\"task_id\":\"T_CODE\"},{\"official_deadline_utc_seconds\":1797224400,\"remaining_minutes\":60,\"task_id\":\"T_UML\"}],\"time_format\":\"unix_seconds_utc\",\"unscheduled_tasks\":[]}",
+      "tool_success": true,
+      "tokens_used": 2106,
+      "latency_ms": 11492,
+      "loop_warning": false,
+      "error_message": "",
+      "terminal_status": null
+    },
+    {
+      "step_id": 2,
+      "thought": "Goi cong cu",
+      "action": {
+        "type": "tool_call",
+        "tool": "conflict_checker",
+        "args": "{}"
+      },
+      "tool_result": "No schedule conflicts found. Burnout score: 12/100",
+      "tool_success": true,
+      "tokens_used": 2646,
+      "latency_ms": 2542,
+      "loop_warning": false,
+      "error_message": "",
+      "terminal_status": null
+    },
+    {
+      "step_id": 3,
+      "thought": "Dua ra dap an",
+      "action": {
+        "type": "final_answer",
+        "tool": "",
+        "args": "**Recovery Preview Result for Missed Session S_CODE_MISSED**\n\n**Status:** Scheduled (Preview Only – not committed)\n\n**Summary:**\nThe schedule solver successfully generated a recovery plan for the missed session `S_CODE_MISSED` (task T_CODE – Báo cáo Cài đặt Hệ thống, 90 minutes remaining).\n\n**Proposed Schedule (UTC+07:00):**\n1. **S_UML_LOCKED** (T_UML – Báo cáo Thiết kế UML): 60 min, locked, already planned.\n2. **session-T_CODE-1** (T_CODE): 30 min recovery slot, planned.\n3. **session-T_CODE-2** (T_CODE): 60 min recovery slot, planned.\n\n**Conflict Checker Result:**\n- ✅ No schedule conflicts found.\n- Burnout score: **12/100** (low risk).\n\n**Notes:**\n- The missed session `S_CODE_MISSED` is marked as Missed and will not be rescheduled into its original slot.\n- Two new recovery sessions have been proposed to cover the 90 remaining minutes for T_CODE.\n- Both T_UML (deadline: 1797224400) and T_CODE (deadline: 1797238800) remain within their official deadlines.\n- **Confirmation is required before any changes are committed.** No data has been overwritten yet."
+      },
+      "tool_result": "",
+      "tool_success": true,
+      "tokens_used": 3001,
+      "latency_ms": 6614,
+      "loop_warning": false,
+      "error_message": "",
+      "terminal_status": "completed"
+    }
+  ]
+}

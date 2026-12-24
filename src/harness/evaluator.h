@@ -131,16 +131,87 @@ inline std::string trimCopy(std::string_view s) {
     return std::string(s.substr(start, end - start + 1));
 }
 
+inline char32_t decodeUtf8Codepoint(std::string_view s, std::size_t& i) noexcept {
+    const unsigned char b0 = static_cast<unsigned char>(s[i]);
+    if (b0 < 0x80U) {
+        ++i;
+        return b0;
+    }
+    if ((b0 & 0xE0U) == 0xC0U && i + 1 < s.size()) {
+        const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+        if ((b1 & 0xC0U) == 0x80U) {
+            const char32_t cp = (static_cast<char32_t>(b0 & 0x1FU) << 6) | static_cast<char32_t>(b1 & 0x3FU);
+            if (cp >= 0x80U) {
+                i += 2;
+                return cp;
+            }
+        }
+    } else if ((b0 & 0xF0U) == 0xE0U && i + 2 < s.size()) {
+        const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+        const unsigned char b2 = static_cast<unsigned char>(s[i + 2]);
+        if ((b1 & 0xC0U) == 0x80U && (b2 & 0xC0U) == 0x80U) {
+            const char32_t cp = (static_cast<char32_t>(b0 & 0x0FU) << 12)
+                | (static_cast<char32_t>(b1 & 0x3FU) << 6)
+                | static_cast<char32_t>(b2 & 0x3FU);
+            if (cp >= 0x800U) {
+                i += 3;
+                return cp;
+            }
+        }
+    } else if ((b0 & 0xF8U) == 0xF0U && i + 3 < s.size()) {
+        const unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+        const unsigned char b2 = static_cast<unsigned char>(s[i + 2]);
+        const unsigned char b3 = static_cast<unsigned char>(s[i + 3]);
+        if ((b1 & 0xC0U) == 0x80U && (b2 & 0xC0U) == 0x80U && (b3 & 0xC0U) == 0x80U) {
+            const char32_t cp = (static_cast<char32_t>(b0 & 0x07U) << 18)
+                | (static_cast<char32_t>(b1 & 0x3FU) << 12)
+                | (static_cast<char32_t>(b2 & 0x3FU) << 6)
+                | static_cast<char32_t>(b3 & 0x3FU);
+            if (cp >= 0x10000U && cp <= 0x10FFFFU) {
+                i += 4;
+                return cp;
+            }
+        }
+    }
+    ++i;
+    return 0xFFFD0000U | b0; // Giữ phân biệt byte không hợp lệ UTF-8, luôn tiến i >= 1.
+}
+
+inline char32_t foldUnicodeLower(char32_t cp) noexcept {
+    // ASCII A-Z
+    if (cp >= U'A' && cp <= U'Z') return cp + 32;
+    // Latin-1 Supplement: À..Ö (00C0..00D6) và Ø..Þ (00D8..00DE) — bao gồm À, Á, Â, Ã, È, É, Ê, Ì, Í, Ò, Ó, Ô, Õ, Ù, Ú, Ý
+    if ((cp >= 0x00C0U && cp <= 0x00D6U) || (cp >= 0x00D8U && cp <= 0x00DEU)) return cp + 32;
+    // Latin Extended-A: 0100..012E (chẵn -> lẻ: Ă/ă 0102/0103, Đ/đ 0110/0111, Ĩ/ĩ 0128/0129) và 014A..0176 (Ũ/ũ 0168/0169)
+    if ((cp >= 0x0100U && cp <= 0x012EU) || (cp >= 0x014AU && cp <= 0x0176U)) {
+        return (cp & 1U) == 0U ? (cp + 1U) : cp;
+    }
+    // Latin Extended-B cho tiếng Việt: Ơ/ơ (01A0/01A1), Ư/ư (01AF/01B0)
+    if (cp == 0x01A0U) return 0x01A1U;
+    if (cp == 0x01AFU) return 0x01B0U;
+    // Latin Extended Additional (1E00..1EF9, gồm toàn bộ khối tiếng Việt 1EA0..1EF9: Ạ/ạ, Ấ/ấ, Ố/ố, Ế/ế, Ự/ự, Ỹ/ỹ...)
+    if (cp >= 0x1E00U && cp <= 0x1EF9U) {
+        return (cp & 1U) == 0U ? (cp + 1U) : cp;
+    }
+    return cp;
+}
+
+inline std::u32string toFoldedU32(std::string_view s) {
+    std::u32string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        out.push_back(foldUnicodeLower(decodeUtf8Codepoint(s, i)));
+    }
+    return out;
+}
+
 inline bool containsIgnoreCase(std::string_view source, std::string_view target) {
     if (target.empty()) return true;
-    const auto it = std::search(
-        source.begin(), source.end(),
-        target.begin(), target.end(),
-        [](char ch1, char ch2) {
-            return std::tolower(static_cast<unsigned char>(ch1)) ==
-                   std::tolower(static_cast<unsigned char>(ch2));
-        });
-    return it != source.end();
+    const std::u32string foldedSource = toFoldedU32(source);
+    const std::u32string foldedTarget = toFoldedU32(target);
+    return std::search(foldedSource.begin(), foldedSource.end(),
+                       foldedTarget.begin(), foldedTarget.end()) != foldedSource.end();
 }
 
 inline std::string joinList(const std::vector<std::string>& list, std::string_view delimiter) {

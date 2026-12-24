@@ -694,6 +694,39 @@ int main() {
             tGood.setFinalAnswer("Phong F203 va E203 duoc trich xuat chinh xac.");
             check(vlmEval.evaluate(tGood, vlmGt).passed,
                   "VLMEvaluator must PASS when ground truth matches");
+
+            // Kiểm chứng UTF-8 tiếng Việt không phân biệt hoa/thường cho ca thực tế BM-M05 trên Kaggle (qwen3.8:27b Vision)
+            BenchmarkTask bmM05{
+                "BM-M05", "Vision -> Gio ban", "Doc anh thoi khoa bieu", "vlm",
+                "deterministic:vlm_timetable_ground_truth",
+                {"F203", "E203", "E206", "PM_D202", "XÁC SUẤT THỐNG KÊ", "MẠNG MÁY TÍNH"},
+                4, "medium"
+            };
+            bmM05.functional.required_answer_terms = {"F203", "E203", "E206", "PM_D202"};
+
+            Trajectory tKaggleVision("BM-M05", "qwen3.8:27b");
+            Step vStep{};
+            vStep.step_id = 1;
+            vStep.action_type = "final_answer";
+            tKaggleVision.addStep(vStep);
+            tKaggleVision.setSuccess(true);
+            tKaggleVision.setFinalAnswer(
+                "**Thứ 2**\n- [LT] Xác Suất Thống Kê — Phòng F203 (CS2)\n"
+                "**Thứ 3**\n- [LT] PP Lập Trình Hướng Đối Tượng — Phòng E203 (CS2)\n"
+                "- [LT] Mạng Máy Tính — Phòng E206 (CS2)\n"
+                "**Thứ 4**\n- [LT] Toán Tổ Hợp — Phòng F203 (CS2)\n"
+                "- [TH] PP Lập Trình Hướng Đối Tượng — Phòng PM_D202 (CS2)");
+            const auto bmM05Res = vlmEval.evaluate(tKaggleVision, bmM05);
+            check(bmM05Res.passed && bmM05Res.score == 1.0,
+                  "VLMEvaluator must match UTF-8 Vietnamese Title Case ('Xác Suất Thống Kê', 'Mạng Máy Tính') against uppercase expected_keywords");
+
+            // Đảm bảo vẫn FAIL khi thực sự thiếu tên môn học tiếng Việt
+            Trajectory tMissingCourse("BM-M05", "qwen3.8:27b");
+            tMissingCourse.addStep(vStep);
+            tMissingCourse.setSuccess(true);
+            tMissingCourse.setFinalAnswer("Phòng F203, E203, E206, PM_D202 của môn Xác suất thống kê.");
+            check(!vlmEval.evaluate(tMissingCourse, bmM05).passed,
+                  "VLMEvaluator must still FAIL when 'MẠNG MÁY TÍNH' is genuinely absent");
         }
     }
     std::cout << "[PASS] REM-301 FunctionalEvaluator & VLMEvaluator positive/negative tests & Strategy factory.\n";
