@@ -1,0 +1,29 @@
+{
+  "error_classification": "llm_error",
+  "error_message": "InvalidRequest: Capability error: model/backend 'qwen4-35b-a3b' does not support vision (capabilities exclude 'vision'). Do not send images to a vision-disabled provider; use a vision-capable model such as moondream or enable vision on the backend.",
+  "final_answer": "InvalidRequest: Capability error: model/backend 'qwen4-35b-a3b' does not support vision (capabilities exclude 'vision'). Do not send images to a vision-disabled provider; use a vision-capable model such as moondream or enable vision on the backend.",
+  "model": "qwen4-35b-a3b",
+  "steps": [
+    {
+      "action": {
+        "args": "",
+        "tool": "",
+        "type": ""
+      },
+      "error_message": "InvalidRequest: Capability error: model/backend 'qwen4-35b-a3b' does not support vision (capabilities exclude 'vision'). Do not send images to a vision-disabled provider; use a vision-capable model such as moondream or enable vision on the backend.",
+      "latency_ms": 0,
+      "loop_warning": false,
+      "step_id": 1,
+      "terminal_status": "llm_error",
+      "thought": "Decision summary: stopped (llm_error)",
+      "tokens_used": null,
+      "tool_result": "",
+      "tool_success": false
+    }
+  ],
+  "stop_reason": "llm_error",
+  "success": false,
+  "task_id": "BM-M05",
+  "total_time_ms": 501,
+  "total_tokens": null
+}
