@@ -1,0 +1,477 @@
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "primaryColor": "#eff6ff",
+    "primaryTextColor": "#0f172a",
+    "primaryBorderColor": "#1d4ed8",
+    "lineColor": "#1e293b",
+    "secondaryColor": "#f0fdf4",
+    "tertiaryColor": "#f8fafc",
+    "clusterBkg": "#f8fafc",
+    "clusterBorder": "#64748b",
+    "fontFamily": "Segoe UI, Arial, sans-serif",
+    "fontSize": "15px"
+  }
+}}%%
+classDiagram
+    direction TB
+
+    %% =========================================================================
+    %% 1. REGISTRY / FACTORY, INTERFACE CORE & SKILL LOADER
+    %% =========================================================================
+    namespace Agent_Core_Registry_And_Skills {
+        class ToolResult {
+            <<struct>>
+            +bool success
+            +string message
+            +string checked_schedule_json
+            +string evidence_json
+        }
+
+        class ITool {
+            <<interface>>
+            +name() string_view*
+            +description() string_view*
+            +schema() string_view
+            +execute(input: string_view) ToolResult*
+        }
+
+        class ToolRegistry {
+            <<Registry / Factory>>
+            -unordered_map~string, unique_ptr[ITool]~ tools_
+            -unordered_set~string~ allowedTools_
+            -unordered_set~string~ deniedTools_
+            -shared_ptr~ITaskRepository~ taskRepository_
+            -bool autoSyncResults_
+            -ToolExecutionHook executionHook_
+            +registerTool(tool: unique_ptr~ITool~) void
+            +registerTool(tool: unique_ptr~ToolType~) void
+            +findTool(name: string_view) ITool*
+            +hasTool(name: string_view) bool
+            +allowTool(name: string_view) void
+            +denyTool(name: string_view) void
+            +allowAllTools() void
+            +denyAllTools() void
+            +clearToolPolicy() void
+            +isToolAllowed(name: string_view) bool
+            +execute(name: string_view, input: string_view) ToolResult
+            +listTools() vector~string~
+            +listAllowedTools() vector~string~
+            +exportToolsSchemaJson() string
+            +setTaskRepository(repo: shared_ptr~ITaskRepository~) void
+            +setAutoSyncResults(enable: bool) void
+            +setExecutionHook(hook: ToolExecutionHook) void
+            -syncToolResultToRepository(outputJson: string_view) void
+        }
+
+        class Skill {
+            <<struct>>
+            +string name
+            +string content
+            +path source
+        }
+
+        class SkillLoader {
+            -path skillDirectory_
+            +SkillLoader(skillDirectory: path)
+            +load(filename: string_view) optional~Skill~
+            +loadAll() unordered_map~string, Skill~
+            +selectSkills(query: string_view, maxResults: size_t) vector~Skill~
+        }
+    }
+
+    note for ToolRegistry "Registry / Factory Pattern:<br/>- Owns ITool via unique_ptr (RAII)<br/>- registerTool&lt;ToolType T&gt; (C++20 concept)<br/>- Default-Deny policy + exception safety<br/>- Optional autoSyncResults_ to ITaskRepository"
+    note for ITool "LSP Contract (ITool):<br/>All 13 concrete tools substitute ITool:<br/>borrow string_view input, never leak exceptions,<br/>return ToolResult, stable name/description."
+    note for SkillLoader "Skill Isolation:<br/>Loads .md inside skillDirectory_ only<br/>(blocks '..' &amp; symlink escape).<br/>Prompt guidance only, NOT ITool."
+
+    %% =========================================================================
+    %% 2. EXECUTION ENVIRONMENT & SANDBOX (LSP)
+    %% =========================================================================
+    namespace Execution_Sandbox {
+        class IEnvironment {
+            <<interface>>
+            +setup() void*
+            +teardown() void*
+            +getWorkingDir() path*
+            +isSandbox() bool*
+            +isPathAllowed(targetPath: path) bool*
+        }
+
+        class NativeEnvironment {
+            -path workingDir_
+            +setup() void
+            +teardown() void
+            +getWorkingDir() path
+            +isSandbox() bool
+            +isPathAllowed(targetPath: path) bool
+        }
+
+        class SandboxEnvironment {
+            -path sandboxDir_
+            +setup() void
+            +teardown() void
+            +getWorkingDir() path
+            +isSandbox() bool
+            +isPathAllowed(targetPath: path) bool
+        }
+    }
+
+    note for IEnvironment "LSP Contract (IEnvironment):<br/>NativeEnvironment &amp; SandboxEnvironment<br/>substitute IEnvironment. Sandbox enforces<br/>weakly_canonical + lexically_relative."
+
+    %% =========================================================================
+    %% 3. CONCRETE TOOLS: 5 CORE GROUPS
+    %% =========================================================================
+    namespace Core_Tools_5_Groups {
+        class FileToolBase {
+            #path workspaceRoot_
+            +getWorkspaceRoot() path
+            +setWorkspaceRoot(newRoot: path) void
+            +isPathSafe(targetPath: path) bool
+            +resolvePath(targetPath: path) path
+        }
+
+        class ReadFileTool {
+            <<final>>
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class WriteFileTool {
+            <<final>>
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class ExecTool {
+            <<final>>
+            -shared_ptr~const IEnvironment~ environment_
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class WebSearchTool {
+            <<final>>
+            -path mockJsonPath_
+            -string endpointUrl_
+            +name() string_view
+            +description() string_view
+            +schema() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class MemoryToolBase {
+            #path dbPath_
+            +initializeDatabase(err: string*) bool
+            +hasTable(tableName: string_view) bool
+        }
+
+        class MemorySaveTool {
+            <<final>>
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class MemorySearchTool {
+            <<final>>
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class CalculatorTool {
+            <<final>>
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+    }
+
+    %% =========================================================================
+    %% 4. CONCRETE TOOLS: 3 EXTENSION CATEGORIES
+    %% =========================================================================
+    namespace Extension_Tools_3_Categories {
+        class TaskLookupTool {
+            <<final>>
+            -const Task* fallbackTask_
+            -shared_ptr~const ITaskRepository~ repository_
+            +name() string_view
+            +schema() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class TaskManagementTool {
+            <<final>>
+            -shared_ptr~ITaskRepository~ repository_
+            +name() string_view
+            +schema() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class ScheduleSolverTool {
+            <<final>>
+            -const Scheduler& scheduler_
+            -vector~Task~ tasks_
+            -Schedule currentSchedule_
+            -TimePoint now_
+            -TimePoint planningEnd_
+            -shared_ptr~ScheduleProposalStore~ proposalStore_
+            +execute(input: string_view) ToolResult
+            +scheduleJson(schedule: Schedule)$ string
+        }
+
+        class ConflictCheckerTool {
+            <<final>>
+            -const ConstraintValidator& validator_
+            -vector~Task~ tasks_
+            -Schedule currentSchedule_
+            -Schedule proposedSchedule_
+            -TimePoint now_
+            -shared_ptr~ScheduleProposalStore~ proposalStore_
+            +execute(input: string_view) ToolResult
+            +checkedSchedule() Schedule
+            -calculateBurnoutScore() int
+        }
+
+        class TaskDecomposerTool {
+            <<final>>
+            -TaskDecomposer decomposer_
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+
+        class TaskDecomposer {
+            -shared_ptr~ITaskRepository~ repository_
+            -shared_ptr~const IEnvironment~ environment_
+            -unique_ptr~WorkspaceBootstrapper~ bootstrapper_
+            +decompose(request: DecompositionRequest) DecompositionResult
+            +getRepository() shared_ptr~ITaskRepository~
+            +getEnvironment() shared_ptr~const IEnvironment~
+        }
+
+        class WorkspaceBootstrapper {
+            -shared_ptr~const IEnvironment~ environment_
+            +bootstrap(config: WorkspaceConfig) BootstrapResult
+            -writeTemplateFile(targetPath: path, content: string_view) bool
+        }
+
+        class ICSExporterTool {
+            <<final>>
+            -path defaultOutputPath_
+            -shared_ptr~ITool~ webSearchTool_
+            -shared_ptr~const ScheduleProposalStore~ proposalStore_
+            -shared_ptr~const ITaskRepository~ taskRepository_
+            +name() string_view
+            +description() string_view
+            +execute(input: string_view) ToolResult
+        }
+    }
+
+    %% =========================================================================
+    %% 5. DOMAIN MODEL & REPOSITORY (LSP)
+    %% =========================================================================
+    namespace Domain_Model_And_Repository {
+        class ITaskRepository {
+            <<interface>>
+            +add(task: Task) bool*
+            +findById(id: string_view) optional~Task~*
+            +findAll() vector~Task~*
+            +findByCourse(courseId: string_view) vector~Task~*
+            +findByStatus(status: TaskStatus) vector~Task~*
+            +update(task: Task) bool*
+            +remove(id: string_view) bool*
+            +exists(id: string_view) bool*
+            +count() size_t*
+            +clear() void*
+        }
+
+        class InMemoryTaskRepository {
+            -unordered_map~TaskId, Task~ tasks_
+            +add(task: Task) bool
+            +findById(id: string_view) optional~Task~
+            +findAll() vector~Task~
+            +update(task: Task) bool
+            +remove(id: string_view) bool
+        }
+
+        class SqliteTaskRepository {
+            <<final>>
+            -path dbPath_
+            -unique_ptr~sqlite3, DbDeleter~ db_
+            +add(task: Task) bool
+            +findById(id: string_view) optional~Task~
+            +loadConfirmedSchedule() Schedule
+            +saveConfirmedScheduleAtomic(schedule: Schedule) bool
+            +saveStudyWindow(window: DailyStudyWindow) bool
+            +loadStudyWindow() DailyStudyWindow
+        }
+
+        class TaskDomain {
+            -unordered_map~TaskId, unique_ptr[Task]~ tasks_
+            -unordered_map~string, unique_ptr[Course]~ courses_
+            +addTask(task: unique_ptr~Task~) bool
+            +addCourse(course: unique_ptr~Course~) bool
+            +findTask(id: string_view) Task*
+            +findCourse(id: string_view) Course*
+            +removeTask(id: string_view) bool
+            +removeCourse(id: string_view) bool
+        }
+
+        class Course {
+            <<struct>>
+            +string id
+            +string name
+            +Priority priority
+            +isValid() bool
+        }
+
+        class Task {
+            <<struct>>
+            +TaskId id
+            +string title
+            +string courseId
+            +optional~TimePoint~ deadline
+            +int estimatedMinutes
+            +int remainingMinutes
+            +Priority priority
+            +TaskStatus status
+            +vector~TaskId~ dependencies
+            +isOverdue(now: TimePoint) bool
+            +hasValidDuration() bool
+            +isValid() bool
+        }
+
+        class DependencyDAG {
+            -unordered_map~string, vector[string]~ edges_
+            +addTask(taskId: string_view) bool
+            +addDependency(prereq: string_view, dep: string_view) bool
+            +containsTask(taskId: string_view) bool
+            +dependentsOf(prereq: string_view) vector~string~
+            +fromTasks(tasks: vector~Task~)$ DependencyDAG
+        }
+
+        class TimeSlot {
+            <<struct>>
+            +TimePoint start
+            +TimePoint end
+            +isValid() bool
+            +overlaps(other: TimeSlot) bool
+        }
+
+        class FixedEvent {
+            <<struct>>
+            +string id
+            +string title
+            +TimeSlot time
+        }
+
+        class StudySession {
+            <<struct>>
+            +string id
+            +TaskId taskId
+            +TimeSlot time
+            +bool isLocked
+            +SessionStatus status
+        }
+
+        class Schedule {
+            <<struct>>
+            +vector~FixedEvent~ fixedEvents
+            +vector~StudySession~ studySessions
+        }
+
+        class SchedulingResult {
+            <<struct>>
+            +SchedulingStatus status
+            +Schedule proposedSchedule
+            +vector~string~ reasons
+        }
+
+        class ScheduleProposalStore {
+            <<struct>>
+            +optional~SchedulingResult~ latestProposal
+        }
+    }
+
+    note for ITaskRepository "LSP Contract (ITaskRepository):<br/>InMemoryTaskRepository &amp; SqliteTaskRepository<br/>return value copies / optional&lt;Task&gt;.<br/>Sqlite owns sqlite3* via unique_ptr + DbDeleter."
+
+    %% =========================================================================
+    %% 6. RELATIONSHIPS: INHERITANCE (LSP)
+    %% =========================================================================
+    ITool <|.. ReadFileTool : read_file
+    ITool <|.. WriteFileTool : write_file
+    FileToolBase <|-- ReadFileTool
+    FileToolBase <|-- WriteFileTool
+
+    ITool <|.. ExecTool : exec
+    ITool <|.. WebSearchTool : web_search
+
+    ITool <|.. MemorySaveTool : memory_save
+    ITool <|.. MemorySearchTool : memory_search
+    MemoryToolBase <|-- MemorySaveTool
+    MemoryToolBase <|-- MemorySearchTool
+
+    ITool <|.. CalculatorTool : calculator
+    ITool <|.. TaskLookupTool : task_lookup
+    ITool <|.. TaskManagementTool : task_manager
+    ITool <|.. ScheduleSolverTool : schedule_solver
+    ITool <|.. ConflictCheckerTool : conflict_checker
+    ITool <|.. TaskDecomposerTool : task_decomposer
+    ITool <|.. ICSExporterTool : ics_exporter
+
+    IEnvironment <|.. NativeEnvironment
+    IEnvironment <|.. SandboxEnvironment
+
+    ITaskRepository <|.. InMemoryTaskRepository
+    ITaskRepository <|.. SqliteTaskRepository
+
+    %% =========================================================================
+    %% 7. RELATIONSHIPS: OWNERSHIP & DEPENDENCIES
+    %% =========================================================================
+    ToolRegistry *-- "0..*" ITool : owns unique_ptr
+    ToolRegistry o-- "0..1" ITaskRepository : shared_ptr
+    ToolRegistry ..> ToolResult : returns
+    ITool ..> ToolResult : returns
+
+    SkillLoader ..> Skill : creates
+
+    ExecTool o-- "1" IEnvironment : shared_ptr (Sandbox only)
+    TaskDecomposerTool *-- "1" TaskDecomposer : owns by value
+    TaskDecomposer *-- "0..1" WorkspaceBootstrapper : owns unique_ptr
+    TaskDecomposer o-- "0..1" ITaskRepository : shared_ptr
+    TaskDecomposer o-- "0..1" IEnvironment : shared_ptr
+    TaskDecomposer ..> DependencyDAG : builds
+    WorkspaceBootstrapper o-- "1" IEnvironment : shared_ptr
+
+    TaskLookupTool o-- "0..1" ITaskRepository : shared_ptr
+    TaskLookupTool --> "0..1" Task : borrows fallbackTask_
+    TaskManagementTool o-- "1" ITaskRepository : shared_ptr
+
+    ScheduleSolverTool *-- "1" Schedule : currentSchedule_
+    ScheduleSolverTool o-- "0..*" Task : copies tasks_
+    ScheduleSolverTool o-- "0..1" ScheduleProposalStore : shared_ptr
+    ConflictCheckerTool *-- "2" Schedule : current & proposed
+    ConflictCheckerTool o-- "0..*" Task : copies tasks_
+    ConflictCheckerTool o-- "0..1" ScheduleProposalStore : shared_ptr
+    ICSExporterTool o-- "0..1" ITool : optional webSearchTool_
+    ICSExporterTool o-- "0..1" ScheduleProposalStore : shared_ptr
+    ICSExporterTool o-- "0..1" ITaskRepository : shared_ptr
+
+    TaskDomain *-- "0..*" Task : owns unique_ptr
+    TaskDomain *-- "0..*" Course : owns unique_ptr
+    ITaskRepository ..> Task : CRUD copy / optional
+    SqliteTaskRepository ..> Schedule : atomic save/load
+    DependencyDAG ..> Task : fromTasks()
+
+    Schedule *-- "0..*" FixedEvent
+    Schedule *-- "0..*" StudySession
+    FixedEvent *-- "1" TimeSlot
+    StudySession *-- "1" TimeSlot
+    StudySession ..> Task : references taskId
+    Task ..> Course : references courseId
+    SchedulingResult *-- "1" Schedule : proposedSchedule
+    ScheduleProposalStore *-- "0..1" SchedulingResult : latestProposal
