@@ -1,0 +1,77 @@
+﻿Test project E:/AntiGravity/AI_AGENT_REAL/build/release
+      Start  1: agent_contract
+ 1/36 Test  #1: agent_contract ...........................   Passed    0.02 sec
+      Start  2: calculator_tool
+ 2/36 Test  #2: calculator_tool ..........................   Passed    0.02 sec
+      Start  3: agent_foundation
+ 3/36 Test  #3: agent_foundation .........................   Passed    0.02 sec
+      Start  4: task025_unit
+ 4/36 Test  #4: task025_unit .............................   Passed    0.02 sec
+      Start  5: scheduler
+ 5/36 Test  #5: scheduler ................................   Passed    0.02 sec
+      Start  6: constraint_validator
+ 6/36 Test  #6: constraint_validator .....................   Passed    0.02 sec
+      Start  7: recovery
+ 7/36 Test  #7: recovery .................................   Passed    0.02 sec
+      Start  8: core03_demo
+ 8/36 Test  #8: core03_demo ..............................   Passed    0.03 sec
+      Start  9: core03_agent_integration
+ 9/36 Test  #9: core03_agent_integration .................   Passed    0.02 sec
+      Start 10: schedule_solver_tool
+10/36 Test #10: schedule_solver_tool .....................   Passed    0.02 sec
+      Start 11: conflict_checker_tool
+11/36 Test #11: conflict_checker_tool ....................   Passed    0.04 sec
+      Start 12: trajectory_ics
+12/36 Test #12: trajectory_ics ...........................   Passed    0.02 sec
+      Start 13: harness_contract
+13/36 Test #13: harness_contract .........................   Passed    0.09 sec
+      Start 14: run_eval_offline
+14/36 Test #14: run_eval_offline .........................   Passed    0.49 sec
+      Start 15: memory_tool
+15/36 Test #15: memory_tool ..............................   Passed    0.04 sec
+      Start 16: sqlite_task_repository
+16/36 Test #16: sqlite_task_repository ...................   Passed    0.13 sec
+      Start 17: r11_sqlite_ics_trajectory
+17/36 Test #17: r11_sqlite_ics_trajectory ................   Passed    0.11 sec
+      Start 18: web_search_tool
+18/36 Test #18: web_search_tool ..........................   Passed   14.27 sec
+      Start 19: ics_exporter_tool
+19/36 Test #19: ics_exporter_tool ........................   Passed    0.05 sec
+      Start 20: task18_exec_dag
+20/36 Test #20: task18_exec_dag ..........................   Passed    0.03 sec
+      Start 21: task22_decomposer_bootstrapper
+21/36 Test #21: task22_decomposer_bootstrapper ...........   Passed    0.06 sec
+      Start 22: task26_tool_registry_repository
+22/36 Test #22: task26_tool_registry_repository ..........   Passed    0.03 sec
+      Start 23: task30_file_repo_scheduler_integration
+23/36 Test #23: task30_file_repo_scheduler_integration ...   Passed    0.05 sec
+      Start 24: core02_skill_loader_registry
+24/36 Test #24: core02_skill_loader_registry .............   Passed    0.05 sec
+      Start 25: r14_easy_benchmarks_and_tools
+25/36 Test #25: r14_easy_benchmarks_and_tools ............   Passed    2.17 sec
+      Start 26: ollama_client
+26/36 Test #26: ollama_client ............................   Passed    0.04 sec
+      Start 27: api_sqlite
+27/36 Test #27: api_sqlite ...............................   Passed    2.58 sec
+      Start 28: r19_cli
+28/36 Test #28: r19_cli ..................................   Passed    3.57 sec
+      Start 29: r05_cli
+29/36 Test #29: r05_cli ..................................   Passed    2.53 sec
+      Start 30: r06_cli_skill_paths
+30/36 Test #30: r06_cli_skill_paths ......................   Passed    0.91 sec
+      Start 31: task025_http
+31/36 Test #31: task025_http .............................   Passed    0.94 sec
+      Start 32: ollama_http
+32/36 Test #32: ollama_http ..............................   Passed    3.60 sec
+      Start 33: run_eval_cli
+33/36 Test #33: run_eval_cli .............................   Passed    7.46 sec
+      Start 34: task13_parser
+34/36 Test #34: task13_parser ............................   Passed    0.03 sec
+      Start 35: task13_client_transport
+35/36 Test #35: task13_client_transport ..................   Passed    1.00 sec
+      Start 36: r06_deterministic
+36/36 Test #36: r06_deterministic ........................   Passed    0.03 sec
+
+100% tests passed, 0 tests failed out of 36
+
+Total Test time (real) =  42.38 sec

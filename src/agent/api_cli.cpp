@@ -1032,11 +1032,32 @@ int run_api_application(int argc, char* argv[]) {
         }
 
         if (op == "extract_text" || op == "extract_image") {
-            const LLMConfig cfg = buildLlmConfig(req);
+            LLMConfig cfg = buildLlmConfig(req);
+            if (op == "extract_image") {
+                const bool reqHasUrl = req.contains("llm") && req["llm"].is_object()
+                    && req["llm"].contains("url") && req["llm"]["url"].is_string()
+                    && !req["llm"]["url"].get<std::string>().empty();
+                const char* rawVisionUrl = std::getenv("EDUSCHEDULE_VISION_BASE_URL");
+                const char* rawVisionModel = std::getenv("EDUSCHEDULE_VISION_MODEL");
+                const std::string envVisionUrl = (rawVisionUrl && *rawVisionUrl) ? std::string(rawVisionUrl) : std::string{};
+                const std::string envVisionModel = (rawVisionModel && *rawVisionModel) ? std::string(rawVisionModel) : std::string{};
+                if (!reqHasUrl && !envVisionUrl.empty()) {
+                    const bool isLocalVision = envVisionUrl.starts_with("http://127.0.0.1")
+                        || envVisionUrl.starts_with("http://localhost");
+                    cfg.backend = isLocalVision ? "local_ollama" : "kaggle_remote";
+                    if (isLocalVision) {
+                        cfg.api_username.clear();
+                        cfg.api_password.clear();
+                    }
+                    cfg.base_url = envVisionUrl;
+                    cfg.model_name = envVisionModel.empty() ? "qwen3.8:27b" : envVisionModel;
+                    cfg.timeout_ms = std::max(cfg.timeout_ms, 300000L);
+                }
+            }
             if (cfg.backend == "offline") {
                 return emit({
                     {"ok", false}, {"error_code", "OFFLINE_MODE"},
-                    {"error", "Che do Ngoai tuyen khong goi AI. Hay chuyen sang Local Ollama hoac Kaggle Qwen4, hoac nhap thu cong trong bang."}
+                    {"error", "Che do Ngoai tuyen khong goi AI. Hay chuyen sang Local Ollama hoac Kaggle Qwen4/Vision (hoac cau hinh EDUSCHEDULE_VISION_BASE_URL), hoac nhap thu cong trong bang."}
                 }, 0);
             }
             CurlGlobalGuard curlGuard;
@@ -1057,7 +1078,7 @@ int run_api_application(int argc, char* argv[]) {
                 if (caps && caps->probed && !caps->supports_vision()) {
                     return emit({
                         {"ok", false}, {"error_code", "VISION_UNSUPPORTED"},
-                        {"error", "Model hien tai (" + cfg.model_name + ") khong ho tro Vision. Khong tu dong doi model; vui long chon model co Vision (vd moondream) hoac nhap thu cong."}
+                        {"error", "Model hien tai (" + cfg.model_name + ") khong ho tro Vision. Hay bat Vision tren Kaggle hoac cau hinh EDUSCHEDULE_VISION_BASE_URL + EDUSCHEDULE_VISION_MODEL (vd qwen3.8:27b) trong .env."}
                     }, 0);
                 }
                 const auto imgPath = pathFromUtf8(req.at("image_path").get<std::string>());
@@ -1087,6 +1108,14 @@ int run_api_application(int argc, char* argv[]) {
                     (it.kind == ExtractedEventKind::Class) ? "class"
                     : (it.kind == ExtractedEventKind::Exam) ? "exam" : "assignment";
                 const auto effTime = it.deadline ? it.deadline : it.event_time;
+                Json localTime = nullptr;
+                if (it.when.hour.has_value() && it.when.minute.has_value()
+                    && *it.when.hour >= 0 && *it.when.hour <= 23
+                    && *it.when.minute >= 0 && *it.when.minute <= 59) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "%02d:%02d", *it.when.hour, *it.when.minute);
+                    localTime = std::string(buf);
+                }
                 Json row = {
                     {"kind", kindStr},
                     {"course", it.course.value_or("")},
@@ -1096,11 +1125,12 @@ int run_api_application(int argc, char* argv[]) {
                     {"evidence", it.evidence},
                     {"needs_confirmation", it.validity != ExtractionValidity::Valid || !effTime.has_value()},
                     {"local_date", it.when.local_date ? Json(*it.when.local_date) : Json(nullptr)},
+                    {"local_time", localTime},
                     {"deadline_utc_seconds", effTime ? Json(tpToSec(*effTime)) : Json(nullptr)}
                 };
                 items.push_back(std::move(row));
             }
-            return emit({{"ok", true}, {"source_id", extReq.source.id}, {"items", items}}, 0);
+            return emit({{"ok", true}, {"source_id", extReq.source.id}, {"model", cfg.model_name}, {"items", items}}, 0);
         }
 
         if (op == "web_search") {

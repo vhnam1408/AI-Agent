@@ -243,6 +243,9 @@
             </label>
             <button id="btn-add-extract-row" class="btn btn-outline btn-sm">+ Thêm dòng</button>
           </div>
+          <div id="extract-paste-zone" class="status-box muted small mt-8" tabindex="0">
+            Mẹo: Nhấn <strong>Ctrl+V</strong> trực tiếp trong tab này (hoặc bấm vào đây rồi dán) để dán ảnh chụp thời khóa biểu từ clipboard và trích xuất qua Kaggle Vision.
+          </div>
 
           <div id="extract-image-preview" class="image-preview hidden"></div>
 
@@ -307,12 +310,12 @@
             <h3>Lập lịch học tự động</h3>
             <div class="form-grid-2">
               <div class="form-row">
-                <label for="inp-win-start">Bắt đầu</label>
-                <input id="inp-win-start" class="input" type="time" value="08:00" />
+                <label for="inp-win-start">Bắt đầu (24h)</label>
+                <input id="inp-win-start" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="08:00" value="08:00" title="Nhập giờ dạng 24h HH:MM, ví dụ 08:00" />
               </div>
               <div class="form-row">
-                <label for="inp-win-end">Kết thúc</label>
-                <input id="inp-win-end" class="input" type="time" value="22:00" />
+                <label for="inp-win-end">Kết thúc (24h)</label>
+                <input id="inp-win-end" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="22:00" value="22:00" title="Nhập giờ dạng 24h HH:MM, ví dụ 22:00" />
               </div>
             </div>
             <div class="form-row">
@@ -451,12 +454,12 @@
           </div>
           <div class="form-grid-2">
             <div class="form-row">
-              <label for="wi-win-start">Giờ rảnh bắt đầu</label>
-              <input id="wi-win-start" class="input" type="time" value="18:00" />
+              <label for="wi-win-start">Giờ rảnh bắt đầu (24h)</label>
+              <input id="wi-win-start" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="18:00" value="18:00" title="Nhập giờ dạng 24h HH:MM, ví dụ 18:00" />
             </div>
             <div class="form-row">
-              <label for="wi-win-end">Giờ rảnh kết thúc</label>
-              <input id="wi-win-end" class="input" type="time" value="22:00" />
+              <label for="wi-win-end">Giờ rảnh kết thúc (24h)</label>
+              <input id="wi-win-end" class="input" type="text" inputmode="numeric" maxlength="5" placeholder="22:00" value="22:00" title="Nhập giờ dạng 24h HH:MM, ví dụ 22:00" />
             </div>
           </div>
           <div class="form-grid-2">

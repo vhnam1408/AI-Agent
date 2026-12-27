@@ -205,11 +205,16 @@
     return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
   }
 
+  function parseStrictTime24(str) {
+    const raw = String(str || '').trim();
+    const m = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
   function timeInputToMins(str, fallback) {
-    if (!str || !str.includes(':')) return fallback;
-    const [h, m] = str.split(':').map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
-    return h * 60 + m;
+    const parsed = parseStrictTime24(str);
+    return parsed === null ? fallback : parsed;
   }
 
   function esc(str) {
@@ -1419,11 +1424,17 @@
     document.getElementById('chat-file-input').onchange = async (ev) => {
       const file = ev.target.files?.[0];
       if (!file) return;
-      const b64 = await fileToBase64(file);
-      const isImg = /\.(png|jpe?g)$/i.test(file.name);
-      if (isImg && !state.data?.probe?.supports_vision) {
-        toast('Trợ lý hiện tại chưa hỗ trợ đọc hình ảnh.', 'error');
+      const isImg = /\.(png|jpe?g)$/i.test(file.name) || (file.type || '').startsWith('image/');
+      if (isImg) {
+        ev.target.value = '';
+        if (!state.data?.probe?.supports_vision) {
+          toast('Model Trợ lý AI hiện tại đang tắt Vision nên không thể nhận ảnh. Hãy dán/tải ảnh tại tab Nhiệm vụ & Trích xuất (hỗ trợ Kaggle Vision).', 'error');
+        } else {
+          toast('Để trích xuất thời khóa biểu từ ảnh, hãy dán (Ctrl+V) hoặc tải ảnh tại tab Nhiệm vụ & Trích xuất.', 'info');
+        }
+        return;
       }
+      const b64 = await fileToBase64(file);
       const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: false });
       if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
       state.chatAttachment = { name: file.name, kind: res.kind, text: res.text || '', uploaded_path: res.uploaded_path };
@@ -1433,6 +1444,15 @@
       document.getElementById('btn-rm-att').onclick = () => { state.chatAttachment = null; pv.classList.add('hidden'); };
       ev.target.value = '';
     };
+
+    document.getElementById('chat-input').addEventListener('paste', (ev) => {
+      const items = ev.clipboardData?.items || [];
+      const hasImg = Array.from(items).some(it => it.type && it.type.startsWith('image/'));
+      if (hasImg) {
+        ev.preventDefault();
+        toast('Khung Trợ lý AI không hỗ trợ dán ảnh trực tiếp khi model tắt Vision. Hãy chuyển sang tab Nhiệm vụ & Trích xuất và nhấn Ctrl+V để trích xuất ảnh.', 'error');
+      }
+    });
 
     document.getElementById('chat-input').addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -1445,6 +1465,10 @@
       ev.preventDefault();
       const inp = document.getElementById('chat-input');
       const webSearch = ev.submitter?.id === 'btn-web-search';
+      if (state.chatAttachment?.kind === 'image') {
+        toast('Model Trợ lý AI hiện không gửi ảnh trong khung chat. Hãy dùng tab Nhiệm vụ & Trích xuất để xử lý ảnh.', 'error');
+        return;
+      }
       let goal = inp.value.trim();
       if (webSearch && !goal) goal = 'Binary search algorithm';
       if (!goal && state.chatAttachment?.text) goal = `Phân tích nội dung tệp ${state.chatAttachment.name}`;
@@ -1562,7 +1586,7 @@
       for (const it of (items || [])) {
         const needsConfirmation = it.needs_confirmation || it.deadline_utc_seconds == null;
         let date = needsConfirmation ? (it.local_date || '') : '';
-        let st = '';
+        let st = needsConfirmation ? (it.local_time || '') : '';
         if (!needsConfirmation) {
           const p = vnParts(it.deadline_utc_seconds);
           date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
@@ -1591,24 +1615,57 @@
       toast(`Đã trích xuất ${res.items?.length || 0} mục — hãy kiểm tra lại trước khi lưu.`, 'success');
     };
 
-    document.getElementById('extract-file-input').onchange = async (ev) => {
-      const file = ev.target.files?.[0];
+    const handleExtractFile = async (file, sourceLabel = 'tệp') => {
       if (!file) return;
+      const filename = file.name || `clipboard_${Date.now()}.png`;
+      const isImg = /\.(png|jpe?g)$/i.test(filename) || (file.type || '').startsWith('image/');
+      const uploadName = isImg && !/\.(png|jpe?g)$/i.test(filename)
+        ? `clipboard_${Date.now()}.${(file.type || '').includes('jpeg') ? 'jpg' : 'png'}`
+        : filename;
       const b64 = await fileToBase64(file);
-      const isImg = /\.(png|jpe?g)$/i.test(file.name);
       const prev = document.getElementById('extract-image-preview');
       if (isImg) {
         prev.classList.remove('hidden');
-        prev.innerHTML = `<div class="muted small">Ảnh đã chọn: ${esc(file.name)}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+        prev.innerHTML = `<div class="muted small">Ảnh từ ${esc(sourceLabel)}: <strong>${esc(uploadName)}</strong> — đang trích xuất qua Vision...</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
       } else {
         prev.classList.add('hidden');
       }
-      const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: true });
-      ev.target.value = '';
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      const res = await apiPost('/api/upload', { filename: uploadName, content_base64: b64, extract: true });
+      if (!res.ok) {
+        if (isImg) {
+          prev.innerHTML = `<div class="small" style="color:var(--red)">Lỗi trích xuất ảnh (${esc(uploadName)}): ${esc(friendlyError(res.error, res.error_code))}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+        }
+        return toast(friendlyError(res.error, res.error_code), 'error');
+      }
+      if (isImg) {
+        const modelTag = res.model ? ` (${res.model})` : '';
+        prev.innerHTML = `<div class="muted small">Đã trích xuất ${res.items?.length || 0} mục từ ${esc(uploadName)}${esc(modelTag)} — hãy kiểm tra bảng bên dưới trước khi lưu.</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+      }
       appendExtractedItems(res.items);
-      toast(`Đã trích xuất ${res.items?.length || 0} mục từ tệp.`, 'success');
+      toast(`Đã trích xuất ${res.items?.length || 0} mục từ ${sourceLabel}.`, 'success');
     };
+
+    document.getElementById('extract-file-input').onchange = async (ev) => {
+      const file = ev.target.files?.[0];
+      ev.target.value = '';
+      await handleExtractFile(file, 'tệp tải lên');
+    };
+
+    document.addEventListener('paste', async (ev) => {
+      if (state.tab !== 'tasks') return;
+      const items = ev.clipboardData?.items || [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          const blob = it.getAsFile();
+          if (blob) {
+            ev.preventDefault();
+            toast('Đã nhận ảnh từ clipboard — đang gửi trích xuất...', 'info');
+            await handleExtractFile(blob, 'clipboard (Ctrl+V)');
+            return;
+          }
+        }
+      }
+    });
 
     document.getElementById('btn-commit-extract').onclick = async () => {
       if (!document.getElementById('chk-confirm-extract').checked) {
@@ -1718,6 +1775,14 @@
     document.getElementById('btn-add-fixed-event').onclick = () => openFixedEventModal();
 
     document.getElementById('btn-generate-proposal').onclick = async () => {
+      const s = parseStrictTime24(document.getElementById('inp-win-start').value);
+      const e = parseStrictTime24(document.getElementById('inp-win-end').value);
+      if (s === null || e === null) {
+        return toast('Vui lòng nhập khung giờ học hợp lệ dạng 24h HH:MM (ví dụ 08:00 và 22:00).', 'error');
+      }
+      if (e <= s) {
+        return toast('Giờ kết thúc phải lớn hơn giờ bắt đầu.', 'error');
+      }
       const win = readStudyWindowFromSidebar();
       const days = Number(document.getElementById('inp-plan-days').value || 14);
       const res = await apiPost('/api/op', { op: 'schedule_preview', study_window: win, planning_days: days });
@@ -1856,9 +1921,21 @@
           dependencies: [],
         });
       }
+      const wiStart = parseStrictTime24(document.getElementById('wi-win-start').value);
+      const wiEnd = parseStrictTime24(document.getElementById('wi-win-end').value);
+      const box = document.getElementById('whatif-result');
+      if (wiStart === null || wiEnd === null) {
+        toast('Vui lòng nhập giờ rảnh hợp lệ theo định dạng 24h HH:MM (ví dụ 18:00 và 22:00).', 'error');
+        return;
+      }
+      if (wiEnd <= wiStart) {
+        toast('Giờ rảnh kết thúc phải lớn hơn giờ rảnh bắt đầu.', 'error');
+        box.innerHTML = '<div class="status-box" style="color:var(--red)">Khung giờ không hợp lệ: Giờ rảnh kết thúc phải lớn hơn giờ rảnh bắt đầu.</div>';
+        return;
+      }
       const win = {
-        start_minutes: timeInputToMins(document.getElementById('wi-win-start').value, 1080),
-        end_minutes: timeInputToMins(document.getElementById('wi-win-end').value, 1320),
+        start_minutes: wiStart,
+        end_minutes: wiEnd,
         utc_offset_minutes: 420,
         max_daily_study_minutes: document.getElementById('wi-max-daily').value ? Number(document.getElementById('wi-max-daily').value) : null,
       };
@@ -1870,7 +1947,6 @@
         simulate_missed_session_id: simMissed,
         planning_days: 14,
       });
-      const box = document.getElementById('whatif-result');
       if (!res.ok) {
         box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(friendlyError(res.error, res.error_code))}</div>`;
         return;

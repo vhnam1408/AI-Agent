@@ -57,6 +57,7 @@ output/
 !/docs/evidence/t05/
 !/docs/evidence/t09/
 !/docs/evidence/demo-20-12/
+!/docs/evidence/final-24-12/
 /docs/*.log
 /docs/*.patch
 
