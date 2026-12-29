@@ -1,0 +1,101 @@
+%% U04 - UML Sequence Diagram: Luong Harness Benchmark, Persistence SQLite & Export ICS (An)
+%% Doi chieu 100% ma nguon sau commit 3f13604:
+%% benchmark/run_eval.cpp, src/harness/harness_runner.h, src/harness/environment.h,
+%% src/harness/trajectory.{h,cpp}, src/harness/evaluator.h,
+%% src/models/sqlite_task_repository.cpp, src/tools/memory_tool.cpp,
+%% src/tools/web_search_tool.cpp, src/tools/ics_exporter_tool.cpp
+
+sequenceDiagram
+    autonumber
+    actor RunnerCLI as run_eval CLI<br/>(run_eval.cpp)
+    participant Harness as HarnessRunner<br/>(harness_runner.h)
+    participant Env as SandboxEnvironment<br/>(environment.h)
+    participant Repo as SqliteTaskRepository<br/>(sqlite_task_repository.cpp)
+    participant Agent as ProductionBenchmarkAgent<br/>(: AgentLoop)
+    participant Tools as An Tools & IcsExporter<br/>(Memory / Web / ICS)
+    participant Traj as Trajectory<br/>(trajectory.cpp)
+    participant Eval as DispatchingEvaluator<br/>(evaluator.h)
+
+    rect rgb(38, 46, 61)
+        Note over RunnerCLI,Harness: 1. Nap cau hinh & Khoi tao Batch (runEvalApp)
+        RunnerCLI->>RunnerCLI: parseArgs() & loadTasks()
+        Note over RunnerCLI,Harness: applyFixtureFileToSetup() + upsertSetupTask()<br/>nap deadline tuong minh, study_window,<br/>task_dependencies & initial_schedule
+        RunnerCLI->>RunnerCLI: verifyOutputWritable(outputDir)
+        RunnerCLI->>Harness: runBatch(factory, tasks, modelName, onTaskDone)
+    end
+
+    loop Moi task trong tasks.json (co lap theo tung ca)
+        rect rgb(38, 46, 61)
+            Note over Harness,Traj: 2. Co lap Sandbox, Nap SQLite & Dang ky Tool (factory + runTask)
+            Harness->>Agent: factory(task) -> ProductionBenchmarkAgent
+            Agent->>Env: setup() (workspaceDir co lap)
+            Env-->>Agent: isPathAllowed() (chan path traversal)
+            Agent->>Repo: add(task) (deadline ns, throw neu loi)
+            opt setup.memories khong rong
+                Agent->>Tools: MemorySaveTool::execute(payload)
+            end
+            Note over Repo,Agent: Luong production (--api) dung<br/>saveConfirmedScheduleAtomic() giu recoveryLinks
+            Agent->>Agent: dang ky 12+ tools & SkillLoader
+            Harness->>Traj: new Trajectory(task.id, modelName)
+            Harness->>Agent: setStepHook() [RAII HookReset]
+            Harness->>Env: environment_->setup() [RAII TeardownGuard]
+            Harness->>Agent: run(task.instruction)
+        end
+
+        loop step = 1 .. max_steps_ (Observe -> Think -> Act -> Report)
+            Agent->>Agent: observe() & think() -> AgentDecision
+            alt Nhom Tool cua An qua ToolRegistry::execute()
+                alt MemorySaveTool / MemorySearchTool
+                    Agent->>Tools: memory_save / memory_search
+                    Tools->>Repo: SQLite (busy_timeout=5000, UTF-8 rank)
+                    Repo-->>Tools: ket qua luu / truy van
+                else WebSearchTool
+                    Agent->>Tools: web_search execute(query)
+                    Tools->>Tools: libcurl HTTPS + tokenizeQuery() UTF-8<br/>(hoac mock fallback)
+                else ICSExporterTool -> IcsExporter
+                    Agent->>Tools: ics_exporter execute(proposal / events)
+                    alt Infeasible hoac NeedsConfirmation
+                        Tools-->>Agent: ToolResult {success:false}
+                    else Proposal hop le / events
+                        Tools->>Tools: IcsExporter::toIcsString()<br/>(RFC 5545 CRLF, UTC+-HH:MM)
+                        Tools->>Tools: IcsExporter::saveToFile()<br/>(std::ofstream binary, UTF-8)
+                    end
+                end
+                Tools-->>Agent: ToolResult {success, message, evidence_json}
+            else Tool mien khac (schedule_solver, conflict_checker, file_tool...)
+                Agent->>Agent: act() -> ToolResult {checked_schedule_json}
+            end
+            Agent->>Harness: reportStep(StepEvent) qua StepHook
+            Harness->>Harness: toStep() (json::parse non-throwing)
+            Harness->>Traj: addStep() (check vision_tokens int)
+        end
+
+        alt AgentLoop::run() nem exception
+            Agent-->>Harness: exception -> agent_status = "aborted"
+            Harness->>Traj: setSuccess(false), setErrorClassification("exception")
+        else Ket thuc binh thuong (Completed / MaxSteps / Loop / LLMError)
+            Agent-->>Harness: finalAnswer & lastResult().status
+            Harness->>Traj: setFinalAnswer(), setTotalTimeMs(), setStopReason()
+            Harness->>Eval: evaluate(trajectory, task)
+            Eval->>Eval: createEvaluator(eval_type)<br/>Functional / Keyword / VLM
+            alt expected_schedule_status == "Infeasible" (BM-H02)
+                Eval->>Eval: 0 phien moi, NoValidSchedule,<br/>reasons, unscheduled_tasks & FixedEvent
+            else Kiem chung chuc nang / Lich / ICS / VLM
+                Eval->>Eval: required_tools, file .ics RFC 5545,<br/>gio FixedEvent/Locked & DAG (task_dependencies)
+            end
+            Eval-->>Harness: EvaluationResult {passed, score, feedback}
+        end
+
+        Harness->>Env: teardown() (qua TeardownGuard sau evaluate)
+        Harness->>Traj: saveToFile("trajectory_<id>.json")
+        Traj-->>Harness: std::expected<void, string>
+        Harness-->>RunnerCLI: onTaskDone(index, total, BenchmarkResult)
+    end
+
+    rect rgb(38, 46, 61)
+        Note over RunnerCLI,Harness: 3. Tong hop & Xuat bao cao Batch
+        Harness-->>RunnerCLI: BatchSummary {passed, total, rate, tokens}
+        RunnerCLI->>Harness: saveSummary(summary, model, "eval_summary.json")
+        Harness-->>RunnerCLI: std::expected<void, string>
+        Note over RunnerCLI,Harness: Exit code: 0 (dat het) | 1 (loi input)<br/>2 (co ca truot) | 3 (loi ghi file)
+    end
