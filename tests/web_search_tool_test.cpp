@@ -343,7 +343,27 @@ int main() {
     }
     std::cout << "  [PASS] 7. Xác minh kiểm tra CA Bundle (thiếu -> ssl_error, đọc được -> không crash)\n";
 
-    // 8. Timeout kết nối HTTP (> 6s) -> timeout
+    // 8. Tìm kiếm từ khóa tiếng Việt có dấu (giữ nguyên byte UTF-8 & case-folding NFC)
+    {
+        const auto vnMockPath = tmpDir / "eduschedule_task20_vn_mock.json";
+        writeTextFile(vnMockPath, R"JSON({
+            "results": [
+                {
+                    "title": "Hướng dẫn đồ án lập trình hướng đối tượng C++23",
+                    "url": "https://example.edu.vn/oop-cpp23",
+                    "snippet": "Tổng hợp mẫu thiết kế Strategy, Repository và quy tắc quản lý thời gian học tập."
+                }
+            ]
+        })JSON");
+        WebSearchTool vnTool(vnMockPath, "");
+        const ToolResult vnRes = vnTool.execute(R"({"query": "Đồ Án Lập Trình Hướng Đối Tượng", "limit": 2})");
+        check(vnRes.success && vnRes.message.find("example.edu.vn/oop-cpp23") != std::string::npos,
+              "WebSearchTool phải tìm đúng từ khóa tiếng Việt có dấu (không phân biệt hoa/thường): " + vnRes.message);
+        std::filesystem::remove(vnMockPath, ec);
+    }
+    std::cout << "  [PASS] 8. Tìm kiếm từ khóa tiếng Việt có dấu UTF-8 chính xác\n";
+
+    // 9. Timeout kết nối HTTP (> 6s) -> timeout
     {
         OneShotHttpServer slowSrv(200, "{}", 7500);
         WebSearchTool tool(searxMockPath, slowSrv.url());
@@ -352,7 +372,7 @@ int main() {
               res.message.find("source=mock_fallback fallback_reason=timeout") != std::string::npos,
               "Hết thời gian chờ phải ghi nhận fallback_reason=timeout: " + res.message);
     }
-    std::cout << "  [PASS] 8. Xử lý timeout HTTP -> fallback_reason=timeout\n";
+    std::cout << "  [PASS] 9. Xử lý timeout HTTP -> fallback_reason=timeout\n";
 
     std::filesystem::remove(searxMockPath, ec);
     std::filesystem::remove(ddgMockPath, ec);

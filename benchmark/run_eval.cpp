@@ -307,6 +307,9 @@ Task parseTaskJson(const Json& tObj) {
     t.status = parseTaskStatus(tObj.value("status", "Todo"));
     if (tObj.contains("deadline_utc_seconds") && tObj["deadline_utc_seconds"].is_number_integer()) {
         t.deadline = utcSecondsToTimePoint(tObj["deadline_utc_seconds"].get<long long>());
+    } else if (tObj.contains("official_deadline_utc_seconds")
+               && tObj["official_deadline_utc_seconds"].is_number_integer()) {
+        t.deadline = utcSecondsToTimePoint(tObj["official_deadline_utc_seconds"].get<long long>());
     }
     if (tObj.contains("dependencies") && tObj["dependencies"].is_array()) {
         for (const auto& dep : tObj["dependencies"]) {
@@ -314,6 +317,16 @@ Task parseTaskJson(const Json& tObj) {
         }
     }
     return t;
+}
+
+void upsertSetupTask(std::vector<Task>& tasks, Task incoming) {
+    for (auto& existing : tasks) {
+        if (existing.id == incoming.id) {
+            existing = std::move(incoming);
+            return;
+        }
+    }
+    tasks.push_back(std::move(incoming));
 }
 
 void applyFixtureFileToSetup(const std::filesystem::path& fixturePath, TaskSetupSpec& setup) {
@@ -332,31 +345,15 @@ void applyFixtureFileToSetup(const std::filesystem::path& fixturePath, TaskSetup
         setup.schedule = parseScheduleJson(fix["current_schedule"]);
         setup.hasScheduling = true;
     }
+    // Chỉ lấy deadline khi task khai báo tường minh (không mượn expected_outcome hay planningEnd).
     if (fix.contains("task_details") && fix["task_details"].is_array()) {
         for (const auto& td : fix["task_details"]) {
-            Task t = parseTaskJson(td);
-            // Nếu fixture R13 có target_deadline_utc_seconds trong expected_outcome, gán deadline chính thức phù hợp
-            if (!t.deadline.has_value() && fix.contains("expected_outcome") && fix["expected_outcome"].is_object()) {
-                const auto& eo = fix["expected_outcome"];
-                if (eo.value("target_task_id", "") == t.id
-                    && eo.contains("target_deadline_utc_seconds")
-                    && eo["target_deadline_utc_seconds"].is_number_integer()) {
-                    t.deadline = utcSecondsToTimePoint(eo["target_deadline_utc_seconds"].get<long long>());
-                } else if (eo.contains("dependency_end_utc_seconds")
-                           && eo["dependency_end_utc_seconds"].is_number_integer()
-                           && t.dependencies.empty()) {
-                    t.deadline = utcSecondsToTimePoint(eo["dependency_end_utc_seconds"].get<long long>());
-                }
-            }
-            if (!t.deadline.has_value() && setup.planningEnd.has_value()) {
-                t.deadline = *setup.planningEnd;
-            }
-            setup.tasks.push_back(std::move(t));
+            upsertSetupTask(setup.tasks, parseTaskJson(td));
         }
     }
     if (fix.contains("tasks") && fix["tasks"].is_array()) {
         for (const auto& tObj : fix["tasks"]) {
-            setup.tasks.push_back(parseTaskJson(tObj));
+            upsertSetupTask(setup.tasks, parseTaskJson(tObj));
         }
     }
 }
@@ -398,7 +395,9 @@ public:
         repository_ = std::make_shared<InMemoryTaskRepository>();
 #endif
         for (const auto& task : setup.tasks) {
-            (void)repository_->add(task);
+            if (!repository_->add(task)) {
+                throw std::runtime_error("Khong the nap task benchmark vao repository: " + task.id);
+            }
         }
 
 #ifdef EDUSCHEDULE_HAS_SQLITE
@@ -411,7 +410,10 @@ public:
                     {"source_id", mem.sourceId}
                 };
                 if (!mem.memoryId.empty()) payload["memory_id"] = mem.memoryId;
-                (void)seeder.execute(payload.dump());
+                const ToolResult seedRes = seeder.execute(payload.dump());
+                if (!seedRes.success) {
+                    throw std::runtime_error("Khong the nap memory benchmark vao SQLite: " + seedRes.message);
+                }
             }
         }
 #endif
@@ -591,6 +593,15 @@ void parseFunctionalCriteria(const Json& item, FunctionalCriteria& fc) {
             if (!check.tool_name.empty()) fc.tool_result_checks.push_back(std::move(check));
         }
     }
+    if (f.contains("expected_unscheduled_missing_minutes")
+        && f["expected_unscheduled_missing_minutes"].is_object()) {
+        for (auto it = f["expected_unscheduled_missing_minutes"].begin();
+             it != f["expected_unscheduled_missing_minutes"].end(); ++it) {
+            if (it.value().is_number_integer()) {
+                fc.expected_unscheduled_missing_minutes[it.key()] = it.value().get<int>();
+            }
+        }
+    }
 }
 
 std::vector<LoadedTask> loadTasks(const std::filesystem::path& path, const char* executable) {
@@ -692,7 +703,7 @@ std::vector<LoadedTask> loadTasks(const std::filesystem::path& path, const char*
             }
             if (s.contains("tasks") && s["tasks"].is_array()) {
                 for (const auto& tObj : s["tasks"]) {
-                    entry.setup.tasks.push_back(parseTaskJson(tObj));
+                    upsertSetupTask(entry.setup.tasks, parseTaskJson(tObj));
                 }
             }
             if (s.contains("now_utc_seconds") && s["now_utc_seconds"].is_number_integer()) {
@@ -708,15 +719,37 @@ std::vector<LoadedTask> loadTasks(const std::filesystem::path& path, const char*
             if (s.contains("study_window") && s["study_window"].is_object()) {
                 const auto& w = s["study_window"];
                 DailyStudyWindow win;
-                if (w.contains("start_minutes")) win.start = std::chrono::minutes{w["start_minutes"].get<int>()};
-                if (w.contains("end_minutes")) win.end = std::chrono::minutes{w["end_minutes"].get<int>()};
-                if (w.contains("utc_offset_minutes")) win.utcOffset = std::chrono::minutes{w["utc_offset_minutes"].get<int>()};
+                if (w.contains("start_minutes") && w["start_minutes"].is_number_integer()) {
+                    win.start = std::chrono::minutes{w["start_minutes"].get<int>()};
+                }
+                if (w.contains("end_minutes") && w["end_minutes"].is_number_integer()) {
+                    win.end = std::chrono::minutes{w["end_minutes"].get<int>()};
+                }
+                if (w.contains("utc_offset_minutes") && w["utc_offset_minutes"].is_number_integer()) {
+                    win.utcOffset = std::chrono::minutes{w["utc_offset_minutes"].get<int>()};
+                }
+                if (w.contains("max_daily_study_minutes") && w["max_daily_study_minutes"].is_number_integer()) {
+                    win.maxDailyStudyMinutes = std::chrono::minutes{w["max_daily_study_minutes"].get<int>()};
+                }
+                if (!win.isValid()) {
+                    throw std::runtime_error(where + ": setup.study_window khong hop le");
+                }
                 entry.setup.studyWindow = win;
             }
             if (s.contains("image_path") && s["image_path"].is_string() && !s["image_path"].get<std::string>().empty()) {
                 task.image_path = s["image_path"].get<std::string>();
                 entry.setup.imageFile = findRepoPath(executable, task.image_path, false);
             }
+        }
+
+        // Gắn thông tin DAG và lịch ban đầu từ setup vào BenchmarkTask để FunctionalEvaluator kiểm chứng tất định.
+        for (const auto& t : entry.setup.tasks) {
+            if (!t.dependencies.empty()) {
+                task.task_dependencies[t.id] = t.dependencies;
+            }
+        }
+        if (entry.setup.hasScheduling) {
+            task.initial_schedule = entry.setup.schedule;
         }
 
         if (item.contains("fake_script")) {

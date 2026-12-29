@@ -188,6 +188,23 @@ def main() -> int:
             check(traj_data["task_id"] == item["task_id"], "Sai task_id trong file trajectory")
             check(traj_data["stop_reason"] == "completed", "Thieu stop_reason trong trajectory")
 
+        # BUG-02 & BUG-03 regression: xac minh deadline chinh thuc cua BM-H01 va BM-H02 khong bi doi gio
+        h01_traj = json.loads((ok_out / "trajectory_BM-H01.json").read_text(encoding="utf-8"))
+        h01_solver = json.loads(h01_traj["steps"][0]["tool_result"])
+        h01_deadlines = {t["task_id"]: t["official_deadline_utc_seconds"] for t in h01_solver["tasks"]}
+        check(h01_deadlines.get("T_UML") == 1797224400,
+              f"BUG-02: T_UML deadline phai la 1797224400 (12:00+07:00), nhan {h01_deadlines.get('T_UML')}")
+        check(h01_deadlines.get("T_CODE") == 1797238800,
+              f"BUG-02: T_CODE deadline phai la 1797238800 (16:00+07:00), nhan {h01_deadlines.get('T_CODE')}")
+
+        h02_traj = json.loads((ok_out / "trajectory_BM-H02.json").read_text(encoding="utf-8"))
+        h02_solver = json.loads(h02_traj["steps"][0]["tool_result"])
+        h02_deadlines = {t["task_id"]: t["official_deadline_utc_seconds"] for t in h02_solver["tasks"]}
+        check(h02_deadlines.get("T_PREP") == 1797238800,
+              f"BUG-03: T_PREP deadline phai la 1797238800 (16:00+07:00), nhan {h02_deadlines.get('T_PREP')}")
+        check(h02_deadlines.get("T_SUBMIT") == 1797242400,
+              f"BUG-03: T_SUBMIT deadline phai la 1797242400 (17:00+07:00), nhan {h02_deadlines.get('T_SUBMIT')}")
+
         # 3. Chay --mode ollama qua HTTP server cuc bo co /api/show + /api/chat (native tool calling)
         with socketserver.TCPServer(("127.0.0.1", 0), MockOllamaHandler) as httpd:
             port = httpd.server_address[1]
@@ -302,7 +319,7 @@ def main() -> int:
         check(res.returncode == 3, f"Loi ghi output phai tra exit 3, nhan {res.returncode}: {res.stderr}")
         check("blocked_output" in res.stderr, "Thong bao loi ghi file phai chua duong dan output")
 
-        # 8. Duong dan tieng Viet co dau & khoang trang tren Windows (DEF-007)
+        # 8. Duong dan tieng Viet co dau & khoang trang tren Windows (DEF-007 + ICS UTF-8)
         vn_out = tmp_dir / "thu muc tieng Viet co dau — kết quả"
         res = run_cli(
             exe,
@@ -313,6 +330,17 @@ def main() -> int:
         check(res.returncode == 0, f"run_eval voi duong dan tieng Viet & BM-M05 VLM phai exit 0, nhan {res.returncode}: {res.stderr}")
         vn_summary = json.loads((vn_out / "eval_summary.json").read_text(encoding="utf-8"))
         check(vn_summary["passed_tasks"] == 1 and vn_summary["total_tasks"] == 1, "BM-M05 VLM offline phai PASS")
+
+        vn_ics_out = tmp_dir / "thư mục lịch tiếng Việt — BM-M04"
+        res = run_cli(
+            exe,
+            ["--mode", "offline", "--tasks", str(tasks_json), "--task-id", "BM-M04", "--output", str(vn_ics_out)],
+            cwd=repo_root,
+            env=clean_env,
+        )
+        check(res.returncode == 0, f"run_eval BM-M04 (ICSExporter) trong thu muc tieng Viet phai exit 0, nhan {res.returncode}: {res.stderr}")
+        check((vn_ics_out / "workspaces" / "BM-M04" / "study_plan.ics").is_file(),
+              "study_plan.ics phai duoc xuat thanh cong trong thu muc tieng Viet UTF-8")
 
         # 9. R15 regression: BM-05..BM-08 batch, checker evidence, study.ics artifact & replay checks
         r15 = repo_root / "benchmark/fixtures/r15.json"

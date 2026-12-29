@@ -31,8 +31,9 @@ int main() {
 
     using namespace edu_schedule;
 
-    // Tạo file database nháp phục vụ kiểm thử độc lập (theo yêu cầu TASK-12)
-    const std::filesystem::path testDbPath = "test_memory.db";
+    // Tạo file database tạm trong thư mục temp của hệ thống (không để rác ở CWD)
+    const std::filesystem::path testDbPath =
+        std::filesystem::temp_directory_path() / "eduschedule_test_memory.db";
     std::error_code ec;
     std::filesystem::remove(testDbPath, ec);
 
@@ -87,6 +88,10 @@ int main() {
     check(!emptySave.success, "Khong bat loi dau vao rong cho memory_save");
     const ToolResult emptySearch = searchTool.execute("");
     check(!emptySearch.success, "Khong bat loi dau vao rong cho memory_search");
+    check(!searchTool.execute(R"({"query": "SQLite", "limit": true})").success,
+          "Phai tu choi limit kieu boolean trong memory_search");
+    check(!searchTool.execute(R"({"query": "SQLite", "limit": "5"})").success,
+          "Phai tu choi limit kieu chuoi trong memory_search");
     std::cout << "[PASS] 4. Kiem tra Prepared Statement chong SQL Injection va bat loi dau vao.\n";
 
     // Dọn dẹp file database nháp sau khi test xong

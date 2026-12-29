@@ -9,6 +9,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -57,10 +58,60 @@ std::string trim(std::string_view s) {
     return std::string(s.substr(first, last - first + 1));
 }
 
+// Case-folding UTF-8 cho ASCII và chữ hoa tiếng Việt chuẩn NFC.
 std::string toLower(std::string_view s) {
-    std::string out(s);
-    std::transform(out.begin(), out.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    static const std::unordered_map<std::string_view, std::string_view> kVnUpperToLower = {
+        {"\xC3\x80", "\xC3\xA0"}, {"\xC3\x81", "\xC3\xA1"}, {"\xC3\x82", "\xC3\xA2"}, {"\xC3\x83", "\xC3\xA3"},
+        {"\xC3\x88", "\xC3\xA8"}, {"\xC3\x89", "\xC3\xA9"}, {"\xC3\x8A", "\xC3\xAA"},
+        {"\xC3\x8C", "\xC3\xAC"}, {"\xC3\x8D", "\xC3\xAD"},
+        {"\xC3\x92", "\xC3\xB2"}, {"\xC3\x93", "\xC3\xB3"}, {"\xC3\x94", "\xC3\xB4"}, {"\xC3\x95", "\xC3\xB5"},
+        {"\xC3\x99", "\xC3\xB9"}, {"\xC3\x9A", "\xC3\xBA"}, {"\xC3\x9D", "\xC3\xBD"},
+        {"\xC4\x82", "\xC4\x83"}, {"\xC4\x90", "\xC4\x91"}, {"\xC4\xA8", "\xC4\xA9"},
+        {"\xC5\xA8", "\xC5\xA9"}, {"\xC6\xA0", "\xC6\xA1"}, {"\xC6\xAF", "\xC6\xB0"},
+        {"\xE1\xBA\xA0", "\xE1\xBA\xA1"}, {"\xE1\xBA\xA2", "\xE1\xBA\xA3"}, {"\xE1\xBA\xA4", "\xE1\xBA\xA5"},
+        {"\xE1\xBA\xA6", "\xE1\xBA\xA7"}, {"\xE1\xBA\xA8", "\xE1\xBA\xA9"}, {"\xE1\xBA\xAA", "\xE1\xBA\xAB"},
+        {"\xE1\xBA\xAC", "\xE1\xBA\xAD"}, {"\xE1\xBA\xAE", "\xE1\xBA\xAF"}, {"\xE1\xBA\xB0", "\xE1\xBA\xB1"},
+        {"\xE1\xBA\xB2", "\xE1\xBA\xB3"}, {"\xE1\xBA\xB4", "\xE1\xBA\xB5"}, {"\xE1\xBA\xB6", "\xE1\xBA\xB7"},
+        {"\xE1\xBA\xB8", "\xE1\xBA\xB9"}, {"\xE1\xBA\xBA", "\xE1\xBA\xBB"}, {"\xE1\xBA\xBC", "\xE1\xBA\xBD"},
+        {"\xE1\xBA\xBE", "\xE1\xBA\xBF"}, {"\xE1\xBB\x80", "\xE1\xBB\x81"}, {"\xE1\xBB\x82", "\xE1\xBB\x83"},
+        {"\xE1\xBB\x84", "\xE1\xBB\x85"}, {"\xE1\xBB\x86", "\xE1\xBB\x87"}, {"\xE1\xBB\x88", "\xE1\xBB\x89"},
+        {"\xE1\xBB\x8A", "\xE1\xBB\x8B"}, {"\xE1\xBB\x8C", "\xE1\xBB\x8D"}, {"\xE1\xBB\x8E", "\xE1\xBB\x8F"},
+        {"\xE1\xBB\x90", "\xE1\xBB\x91"}, {"\xE1\xBB\x92", "\xE1\xBB\x93"}, {"\xE1\xBB\x94", "\xE1\xBB\x95"},
+        {"\xE1\xBB\x96", "\xE1\xBB\x97"}, {"\xE1\xBB\x98", "\xE1\xBB\x99"}, {"\xE1\xBB\x9A", "\xE1\xBB\x9B"},
+        {"\xE1\xBB\x9C", "\xE1\xBB\x9D"}, {"\xE1\xBB\x9E", "\xE1\xBB\x9F"}, {"\xE1\xBB\xA0", "\xE1\xBB\xA1"},
+        {"\xE1\xBB\xA2", "\xE1\xBB\xA3"}, {"\xE1\xBB\xA4", "\xE1\xBB\xA5"}, {"\xE1\xBB\xA6", "\xE1\xBB\xA7"},
+        {"\xE1\xBB\xA8", "\xE1\xBB\xA9"}, {"\xE1\xBB\xAA", "\xE1\xBB\xAB"}, {"\xE1\xBB\xAC", "\xE1\xBB\xAD"},
+        {"\xE1\xBB\xAE", "\xE1\xBB\xAF"}, {"\xE1\xBB\xB0", "\xE1\xBB\xB1"}, {"\xE1\xBB\xB2", "\xE1\xBB\xB3"},
+        {"\xE1\xBB\xB4", "\xE1\xBB\xB5"}, {"\xE1\xBB\xB6", "\xE1\xBB\xB7"}, {"\xE1\xBB\xB8", "\xE1\xBB\xB9"}
+    };
+
+    std::string out;
+    out.reserve(s.size());
+    std::size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char b = static_cast<unsigned char>(s[i]);
+        if (b < 0x80U) {
+            out.push_back(static_cast<char>(std::tolower(b)));
+            ++i;
+            continue;
+        }
+        std::size_t seqLen = 1;
+        if ((b & 0xE0U) == 0xC0U) seqLen = 2;
+        else if ((b & 0xF0U) == 0xE0U) seqLen = 3;
+        else if ((b & 0xF8U) == 0xF0U) seqLen = 4;
+
+        if (i + seqLen <= s.size()) {
+            const std::string_view slice = s.substr(i, seqLen);
+            if (const auto it = kVnUpperToLower.find(slice); it != kVnUpperToLower.end()) {
+                out.append(it->second);
+            } else {
+                out.append(slice);
+            }
+            i += seqLen;
+        } else {
+            out.push_back(s[i++]);
+        }
+    }
     return out;
 }
 
@@ -202,7 +253,8 @@ std::vector<std::string> tokenizeQuery(std::string_view query) {
     std::string current;
     for (char ch : lower) {
         const unsigned char uc = static_cast<unsigned char>(ch);
-        if (std::isalnum(uc) || ch == '+' || ch == '#') {
+        // Giữ nguyên mọi byte UTF-8 đa byte (>= 0x80) để không cắt nát từ khóa tiếng Việt có dấu.
+        if (uc >= 0x80U || std::isalnum(uc) || ch == '+' || ch == '#') {
             current.push_back(ch);
         } else if (!current.empty()) {
             if (current.size() >= 2 && !kStopWords.contains(current)) {

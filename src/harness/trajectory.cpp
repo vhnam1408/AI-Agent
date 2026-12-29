@@ -1,27 +1,11 @@
 #include "harness/trajectory.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <format>
 #include <fstream>
-#include <memory>
-#include <print>
+#include <system_error>
 
 namespace edu_schedule {
-
-namespace {
-
-struct FileDeleter {
-    void operator()(std::FILE* file) const noexcept {
-        if (file != nullptr) {
-            std::fclose(file);
-        }
-    }
-};
-
-using UniqueFilePtr = std::unique_ptr<std::FILE, FileDeleter>;
-
-} // namespace
 
 // ============================================================================
 // Hiện thực Step & Trajectory (TASK-16)
@@ -55,7 +39,9 @@ Trajectory::Trajectory(std::string taskId, std::string modelName)
 
 void Trajectory::addStep(Step step) {
     // Vision runs before the first tool. Do not count it as another Agent step.
-    if (steps_.empty() && step.evidence && step.evidence->contains("vision_tokens")) {
+    if (steps_.empty() && step.evidence && step.evidence->is_object()
+        && step.evidence->contains("vision_tokens")
+        && step.evidence->at("vision_tokens").is_number_integer()) {
         const auto tokens = step.evidence->at("vision_tokens").get<int>();
         if (tokens > 0) { totalTokens_ += tokens; hasTokens_ = true; }
     }
@@ -276,21 +262,34 @@ bool IcsExporter::saveToFile(
     const std::filesystem::path& filePath,
     std::span<const IcsEvent> events,
     TimePoint dtStamp) {
+    if (filePath.empty()) {
+        return false;
+    }
     try {
         if (filePath.has_parent_path()) {
-            std::filesystem::create_directories(filePath.parent_path());
+            std::error_code ec;
+            std::filesystem::create_directories(filePath.parent_path(), ec);
+            if (ec) {
+                return false;
+            }
         }
 
-        const std::string pathStr = filePath.string();
-        UniqueFilePtr file(std::fopen(pathStr.c_str(), "wb"));
-        if (!file) {
+        // Dùng std::ofstream(std::filesystem::path) ở chế độ binary để giữ nguyên CRLF (\r\n)
+        // và hỗ trợ đầy đủ đường dẫn Unicode UTF-8 tiếng Việt trên Windows.
+        std::ofstream out(filePath, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
             return false;
         }
 
         const std::string icsContent = toIcsString(events, dtStamp);
-        std::print(file.get(), "{}", icsContent);
-        return std::fflush(file.get()) == 0;
-    } catch (...) {
+        out.write(icsContent.data(), static_cast<std::streamsize>(icsContent.size()));
+        out.flush();
+        if (!out.good()) {
+            return false;
+        }
+        out.close();
+        return !out.fail();
+    } catch (const std::exception&) {
         return false;
     }
 }

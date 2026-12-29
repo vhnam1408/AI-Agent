@@ -90,22 +90,32 @@ public:
         return true;
     }
 
-    // Chặn tấn công path traversal (../) ra ngoài phạm vi thư mục sandbox
+    // Chặn tấn công path traversal (../) ra ngoài phạm vi thư mục sandbox.
+    // Hỗ trợ cả đường dẫn tương đối (được chuẩn hóa dựa trên sandboxDir_, không dựa vào CWD).
     [[nodiscard]] bool isPathAllowed(const std::filesystem::path& targetPath) const override {
-        try {
-            const auto canonicalSandbox = std::filesystem::weakly_canonical(sandboxDir_);
-            const auto canonicalTarget = std::filesystem::weakly_canonical(targetPath);
-            const auto relative = canonicalTarget.lexically_relative(canonicalSandbox);
-            if (relative.empty() || relative == std::filesystem::path(".")) {
-                return canonicalTarget == canonicalSandbox;
-            }
-            // Compare path components instead of string prefixes: `sandbox-old`
-            // must not be treated as a child of `sandbox`.
-            return !relative.is_absolute()
-                && *relative.begin() != std::filesystem::path("..");
-        } catch (...) {
+        if (targetPath.empty()) {
             return false;
         }
+        std::error_code ec;
+        const auto canonicalSandbox = std::filesystem::weakly_canonical(sandboxDir_, ec);
+        if (ec || canonicalSandbox.empty()) {
+            return false;
+        }
+        const auto resolvedTarget = targetPath.is_relative()
+            ? (canonicalSandbox / targetPath)
+            : targetPath;
+        const auto canonicalTarget = std::filesystem::weakly_canonical(resolvedTarget, ec);
+        if (ec || canonicalTarget.empty()) {
+            return false;
+        }
+        const auto relative = canonicalTarget.lexically_relative(canonicalSandbox);
+        if (relative.empty() || relative == std::filesystem::path(".")) {
+            return canonicalTarget == canonicalSandbox;
+        }
+        // Compare path components instead of string prefixes: `sandbox-old`
+        // must not be treated as a child of `sandbox`.
+        return !relative.is_absolute()
+            && *relative.begin() != std::filesystem::path("..");
     }
 
 private:

@@ -315,6 +315,8 @@ SqliteDbPtr openDatabase(const std::filesystem::path& dbPath, std::string* error
     }
 
     SqliteDbPtr db(rawDb);
+    // Đồng bộ busy_timeout với SqliteTaskRepository để tránh lỗi SQLITE_BUSY khi dùng chung .db.
+    sqlite3_busy_timeout(db.get(), 5000);
 
     // Quy tắc bắt buộc từ TASK-04: Bật khóa ngoại trên mỗi kết nối
     char* errMsg = nullptr;
@@ -532,15 +534,27 @@ ToolResult MemorySearchTool::execute(std::string_view input) {
     int limit = 10;
     double minScore = 0.0;
 
-    // Nếu đầu vào là JSON thì đọc trường "query", "limit" và "min_score"
+    // Nếu đầu vào là JSON thì đọc trường "query", "limit" và "min_score" với kiểm tra kiểu chặt chẽ
     if (trimmed.starts_with('{')) {
-        try {
-            const auto j = nlohmann::json::parse(trimmed);
-            query = trim(j.value("query", ""));
-            limit = j.value("limit", 10);
-            minScore = j.value("min_score", 0.0);
-        } catch (const std::exception& e) {
-            return {false, std::string("Error parsing JSON input: ") + e.what()};
+        const auto j = nlohmann::json::parse(trimmed, nullptr, false);
+        if (j.is_discarded() || !j.is_object()) {
+            return {false, "Error parsing JSON input: expected a valid JSON object."};
+        }
+        if (!j.contains("query") || !j["query"].is_string()) {
+            return {false, "Error: JSON field 'query' must be a non-empty string."};
+        }
+        query = trim(j["query"].get<std::string>());
+        if (j.contains("limit")) {
+            if (!j["limit"].is_number_integer()) {
+                return {false, "Error: JSON field 'limit' must be a positive integer."};
+            }
+            limit = j["limit"].get<int>();
+        }
+        if (j.contains("min_score")) {
+            if (!j["min_score"].is_number()) {
+                return {false, "Error: JSON field 'min_score' must be a non-negative number."};
+            }
+            minScore = j["min_score"].get<double>();
         }
     }
 

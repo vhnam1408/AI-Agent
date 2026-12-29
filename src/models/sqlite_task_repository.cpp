@@ -4,6 +4,8 @@
 #include <sqlite3.h>
 
 #include <charconv>
+#include <chrono>
+#include <cmath>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -182,6 +184,54 @@ bool ensureCourse(sqlite3* db, std::string_view courseId) {
     return bindText(stmt.get(), 1, courseId) == SQLITE_OK && sqlite3_step(stmt.get()) == SQLITE_DONE;
 }
 
+std::optional<TimePoint> parseStoredDeadlineUtc(std::string_view raw) noexcept {
+    if (raw.empty()) return std::nullopt;
+
+    // 1. Hỗ trợ định dạng số nguyên (nanoseconds chuẩn hóa, hoặc tương thích ngược seconds/ms/us)
+    long long numericVal = 0;
+    const auto [ptr, ec] = std::from_chars(raw.data(), raw.data() + raw.size(), numericVal);
+    if (ec == std::errc{} && ptr == raw.data() + raw.size()) {
+        const long long absVal = numericVal < 0 ? -numericVal : numericVal;
+        if (absVal < 100'000'000'000LL) {
+            return TimePoint{std::chrono::duration_cast<TimePoint::duration>(std::chrono::seconds{numericVal})};
+        }
+        if (absVal < 100'000'000'000'000LL) {
+            return TimePoint{std::chrono::duration_cast<TimePoint::duration>(std::chrono::milliseconds{numericVal})};
+        }
+        if (absVal < 100'000'000'000'000'000LL) {
+            return TimePoint{std::chrono::duration_cast<TimePoint::duration>(std::chrono::microseconds{numericVal})};
+        }
+        return TimePoint{std::chrono::duration_cast<TimePoint::duration>(std::chrono::nanoseconds{numericVal})};
+    }
+
+    // 2. Hỗ trợ tương thích chuẩn ISO-8601 UTC ("YYYY-MM-DDTHH:MM:SSZ")
+    if (raw.size() == 20 && raw[4] == '-' && raw[7] == '-'
+        && (raw[10] == 'T' || raw[10] == ' ') && raw[13] == ':' && raw[16] == ':'
+        && (raw[19] == 'Z' || raw[19] == 'z')) {
+        auto parsePart = [](std::string_view slice, int& out) noexcept {
+            const auto [p, e] = std::from_chars(slice.data(), slice.data() + slice.size(), out);
+            return e == std::errc{} && p == slice.data() + slice.size();
+        };
+        int y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
+        if (parsePart(raw.substr(0, 4), y) && parsePart(raw.substr(5, 2), mo)
+            && parsePart(raw.substr(8, 2), d) && parsePart(raw.substr(11, 2), h)
+            && parsePart(raw.substr(14, 2), mi) && parsePart(raw.substr(17, 2), sec)) {
+            const std::chrono::year_month_day ymd{
+                std::chrono::year{y},
+                std::chrono::month{static_cast<unsigned>(mo)},
+                std::chrono::day{static_cast<unsigned>(d)}
+            };
+            if (ymd.ok() && h >= 0 && h <= 23 && mi >= 0 && mi <= 59 && sec >= 0 && sec < 60) {
+                return std::chrono::sys_days{ymd}
+                     + std::chrono::hours{h}
+                     + std::chrono::minutes{mi}
+                     + std::chrono::seconds{sec};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool executeWrite(sqlite3* db, const char* sql, const Task& task, bool requireChanged) {
     WriteTransaction transaction(db);
     if (!transaction.active) return false;
@@ -202,7 +252,10 @@ bool executeWrite(sqlite3* db, const char* sql, const Task& task, bool requireCh
     sqlite3_bind_int(stmt.get(), 6, task.estimatedMinutes);
     sqlite3_bind_int(stmt.get(), 7, task.remainingMinutes);
     if (task.deadline.has_value()) {
-        const std::string ticks = std::to_string(task.deadline->time_since_epoch().count());
+        // Chuẩn hóa đơn vị nanoseconds độc lập trình biên dịch, tương thích ngược hoàn toàn với DB hiện có.
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            task.deadline->time_since_epoch()).count();
+        const std::string ticks = std::to_string(ns);
         bindText(stmt.get(), 8, ticks);
     } else {
         sqlite3_bind_null(stmt.get(), 8);
@@ -250,12 +303,7 @@ std::vector<Task> queryTasks(sqlite3* db, const char* suffixSql,
         t.remainingMinutes = sqlite3_column_int(stmt.get(), 6);
 
         if (sqlite3_column_type(stmt.get(), 7) != SQLITE_NULL) {
-            const std::string rawTicks = colText(stmt.get(), 7);
-            long long ticks = 0;
-            const auto [ptr, ec] = std::from_chars(rawTicks.data(), rawTicks.data() + rawTicks.size(), ticks);
-            if (ec == std::errc{} && ptr == rawTicks.data() + rawTicks.size()) {
-                t.deadline = TimePoint{TimePoint::duration{ticks}};
-            }
+            t.deadline = parseStoredDeadlineUtc(colText(stmt.get(), 7));
         }
 
         const auto j = nlohmann::json::parse(colText(stmt.get(), 8), nullptr, false);
@@ -507,10 +555,31 @@ bool SqliteTaskRepository::saveConfirmedScheduleAtomic(
     WriteTransaction transaction(db_.get());
     if (!transaction.active) return false;
 
-    // Giữ lại các liên kết phục hồi trước đó nếu chưa truyền đè
-    auto existingLinks = loadRecoveryLinks();
-    for (const auto& [k, v] : recoveryLinks) {
-        existingLinks[k] = v;
+    // Lưu snapshot các phiên recovery cũ (task_id + start + end + recovered_from) để chỉ kế thừa
+    // liên kết khi đúng cùng phiên khôi phục cũ được giữ lại, tránh gán nhầm cho phiên mới trùng ID.
+    struct PriorRecoveryRow {
+        std::string taskId;
+        long long startSec = 0;
+        long long endSec = 0;
+        std::string recoveredFrom;
+    };
+    std::unordered_map<std::string, PriorRecoveryRow> priorRecoveryRows;
+    {
+        sqlite3_stmt* raw = nullptr;
+        const char* prevSql =
+            "SELECT session_id, task_id, start_utc_seconds, end_utc_seconds, recovered_from_session_id "
+            "FROM study_sessions WHERE recovered_from_session_id IS NOT NULL;";
+        if (sqlite3_prepare_v2(db_.get(), prevSql, -1, &raw, nullptr) == SQLITE_OK) {
+            StmtPtr prevStmt(raw);
+            while (sqlite3_step(prevStmt.get()) == SQLITE_ROW) {
+                priorRecoveryRows[colText(prevStmt.get(), 0)] = PriorRecoveryRow{
+                    colText(prevStmt.get(), 1),
+                    sqlite3_column_int64(prevStmt.get(), 2),
+                    sqlite3_column_int64(prevStmt.get(), 3),
+                    colText(prevStmt.get(), 4)
+                };
+            }
+        }
     }
 
     if (!deleteSchedule(db_.get())) return false;
@@ -527,16 +596,32 @@ bool SqliteTaskRepository::saveConfirmedScheduleAtomic(
         StmtPtr stmt(raw);
         for (const auto& ss : schedule.studySessions) {
             if (ss.id.empty() || ss.taskId.empty() || !ss.time.isValid()) return false;
+            const long long startSec = tpToSec(ss.time.start);
+            const long long endSec = tpToSec(ss.time.end);
             sqlite3_reset(stmt.get());
             sqlite3_clear_bindings(stmt.get());
             bindText(stmt.get(), 1, ss.id);
             bindText(stmt.get(), 2, ss.taskId);
-            sqlite3_bind_int64(stmt.get(), 3, tpToSec(ss.time.start));
-            sqlite3_bind_int64(stmt.get(), 4, tpToSec(ss.time.end));
+            sqlite3_bind_int64(stmt.get(), 3, startSec);
+            sqlite3_bind_int64(stmt.get(), 4, endSec);
             sqlite3_bind_int(stmt.get(), 5, ss.isLocked ? 1 : 0);
             bindText(stmt.get(), 6, sessionStatusToSql(ss.status));
-            if (const auto it = existingLinks.find(ss.id); it != existingLinks.end() && !it->second.empty()) {
-                bindText(stmt.get(), 7, it->second);
+
+            std::string resolvedRecoveryLink;
+            if (const auto explicitIt = recoveryLinks.find(ss.id);
+                explicitIt != recoveryLinks.end() && !explicitIt->second.empty()) {
+                resolvedRecoveryLink = explicitIt->second;
+            } else if (const auto priorIt = priorRecoveryRows.find(ss.id);
+                       priorIt != priorRecoveryRows.end()
+                       && priorIt->second.taskId == ss.taskId
+                       && priorIt->second.startSec == startSec
+                       && priorIt->second.endSec == endSec
+                       && !priorIt->second.recoveredFrom.empty()) {
+                resolvedRecoveryLink = priorIt->second.recoveredFrom;
+            }
+
+            if (!resolvedRecoveryLink.empty()) {
+                bindText(stmt.get(), 7, resolvedRecoveryLink);
             } else {
                 sqlite3_bind_null(stmt.get(), 7);
             }

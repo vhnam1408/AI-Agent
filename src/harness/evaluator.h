@@ -55,6 +55,7 @@ struct FunctionalCriteria {
     std::string target_task_id;
     std::vector<std::string> required_preserved_session_ids;
     std::vector<std::string> required_preserved_fixed_event_ids;
+    std::unordered_map<std::string, int> expected_unscheduled_missing_minutes;
 
     [[nodiscard]] bool hasAnyCheck() const noexcept {
         return !required_tools.empty()
@@ -68,7 +69,8 @@ struct FunctionalCriteria {
             || expected_recovered_minutes.has_value()
             || max_daily_study_minutes.has_value()
             || !required_preserved_session_ids.empty()
-            || !required_preserved_fixed_event_ids.empty();
+            || !required_preserved_fixed_event_ids.empty()
+            || !expected_unscheduled_missing_minutes.empty();
     }
 };
 
@@ -89,6 +91,8 @@ struct BenchmarkTask {
     std::string fixture;                 // Tệp fixture (nếu có)
     std::string image_path;              // Đường dẫn ảnh đầu vào (nếu là bài toán VLM/multimodal)
     FunctionalCriteria functional;       // Tiêu chí kiểm chứng tất định cho FunctionalEvaluator
+    std::unordered_map<std::string, std::vector<std::string>> task_dependencies; // DAG gốc của task (từ setup)
+    std::optional<Schedule> initial_schedule; // Lịch ban đầu để kiểm tra bảo toàn FixedEvent/StudySession
 };
 
 // ============================================================================
@@ -294,6 +298,20 @@ inline std::string unfoldIcs(std::string_view raw) {
         }
     }
     return out;
+}
+
+inline long long timePointToUtcSeconds(TimePoint tp) noexcept {
+    return std::chrono::duration_cast<std::chrono::seconds>(tp.time_since_epoch()).count();
+}
+
+inline std::string_view sessionStatusToString(SessionStatus st) noexcept {
+    switch (st) {
+    case SessionStatus::Planned:   return "Planned";
+    case SessionStatus::Completed: return "Completed";
+    case SessionStatus::Missed:    return "Missed";
+    case SessionStatus::Cancelled: return "Cancelled";
+    }
+    return "Planned";
 }
 
 inline bool checkJsonFieldEquals(const nlohmann::json& doc, std::string_view expr) {
@@ -617,7 +635,8 @@ public:
             || criteria.expected_schedule_status.has_value()
             || criteria.expected_recovered_minutes.has_value()
             || !criteria.required_preserved_session_ids.empty()
-            || !criteria.required_preserved_fixed_event_ids.empty();
+            || !criteria.required_preserved_fixed_event_ids.empty()
+            || !criteria.expected_unscheduled_missing_minutes.empty();
 
         if (needScheduleCheck) {
             const Step* lastSolverStep = nullptr;
@@ -649,33 +668,168 @@ public:
                     const auto& fixedEvents = prop.value("fixed_events", nlohmann::json::array());
                     const auto& sessions = prop.value("study_sessions", nlohmann::json::array());
 
-                    // Kiểm tra bảo toàn FixedEvents
-                    for (const auto& reqFixedId : criteria.required_preserved_fixed_event_ids) {
-                        bool found = false;
-                        for (const auto& fe : fixedEvents) {
-                            if (fe.is_object() && fe.value("id", "") == reqFixedId) {
-                                found = true;
-                                break;
-                            }
+                    std::unordered_map<std::string, const FixedEvent*> initialFixedById;
+                    std::unordered_map<std::string, const StudySession*> initialSessionById;
+                    if (task.initial_schedule.has_value()) {
+                        for (const auto& origFe : task.initial_schedule->fixedEvents) {
+                            initialFixedById[origFe.id] = &origFe;
                         }
-                        recordCheck(found, "Fixed event not preserved: " + reqFixedId);
+                        for (const auto& origSs : task.initial_schedule->studySessions) {
+                            initialSessionById[origSs.id] = &origSs;
+                        }
                     }
 
-                    // Kiểm tra bảo toàn Sessions (vd: S_CODE_MISSED, S_UML_LOCKED)
-                    for (const auto& reqSessId : criteria.required_preserved_session_ids) {
-                        bool found = false;
-                        for (const auto& ss : sessions) {
-                            if (ss.is_object() && ss.value("id", "") == reqSessId) {
-                                found = true;
+                    auto checkFixedPreserved = [&](const std::string& reqFixedId) {
+                        const nlohmann::json* matched = nullptr;
+                        for (const auto& fe : fixedEvents) {
+                            if (fe.is_object() && fe.value("id", "") == reqFixedId) {
+                                matched = &fe;
                                 break;
                             }
                         }
-                        recordCheck(found, "Required session not preserved: " + reqSessId);
+                        if (matched == nullptr) {
+                            recordCheck(false, "Fixed event not preserved: " + reqFixedId);
+                            return;
+                        }
+                        bool intact = true;
+                        if (const auto it = initialFixedById.find(reqFixedId); it != initialFixedById.end()) {
+                            const long long expStart = eval_detail::timePointToUtcSeconds(it->second->time.start);
+                            const long long expEnd = eval_detail::timePointToUtcSeconds(it->second->time.end);
+                            const bool hasIntTimes = matched->contains("start_utc_seconds")
+                                && (*matched)["start_utc_seconds"].is_number_integer()
+                                && matched->contains("end_utc_seconds")
+                                && (*matched)["end_utc_seconds"].is_number_integer();
+                            intact = hasIntTimes
+                                && (*matched)["start_utc_seconds"].get<long long>() == expStart
+                                && (*matched)["end_utc_seconds"].get<long long>() == expEnd;
+                        }
+                        recordCheck(intact, "Fixed event time range was modified: " + reqFixedId);
+                    };
+
+                    auto checkSessionPreserved = [&](const std::string& reqSessId) {
+                        const nlohmann::json* matched = nullptr;
+                        for (const auto& ss : sessions) {
+                            if (ss.is_object() && ss.value("id", "") == reqSessId) {
+                                matched = &ss;
+                                break;
+                            }
+                        }
+                        if (matched == nullptr) {
+                            recordCheck(false, "Required session not preserved: " + reqSessId);
+                            return;
+                        }
+                        bool intact = true;
+                        if (const auto it = initialSessionById.find(reqSessId); it != initialSessionById.end()) {
+                            const long long expStart = eval_detail::timePointToUtcSeconds(it->second->time.start);
+                            const long long expEnd = eval_detail::timePointToUtcSeconds(it->second->time.end);
+                            const bool hasFields = matched->contains("start_utc_seconds")
+                                && (*matched)["start_utc_seconds"].is_number_integer()
+                                && matched->contains("end_utc_seconds")
+                                && (*matched)["end_utc_seconds"].is_number_integer()
+                                && matched->contains("is_locked")
+                                && (*matched)["is_locked"].is_boolean();
+                            intact = hasFields
+                                && (*matched)["start_utc_seconds"].get<long long>() == expStart
+                                && (*matched)["end_utc_seconds"].get<long long>() == expEnd
+                                && (*matched)["is_locked"].get<bool>() == it->second->isLocked
+                                && matched->value("task_id", "") == it->second->taskId
+                                && matched->value("status", "") == eval_detail::sessionStatusToString(it->second->status);
+                        }
+                        recordCheck(intact, "Required session attributes (time/lock/status) were modified: " + reqSessId);
+                    };
+
+                    // Kiểm tra bảo toàn FixedEvents (cả ID lẫn khung giờ start/end nguyên vẹn)
+                    std::set<std::string> checkedFixedIds;
+                    for (const auto& reqFixedId : criteria.required_preserved_fixed_event_ids) {
+                        if (checkedFixedIds.insert(reqFixedId).second) {
+                            checkFixedPreserved(reqFixedId);
+                        }
+                    }
+                    if (criteria.verify_schedule_proposal && task.initial_schedule.has_value()) {
+                        for (const auto& origFe : task.initial_schedule->fixedEvents) {
+                            if (checkedFixedIds.insert(origFe.id).second) {
+                                checkFixedPreserved(origFe.id);
+                            }
+                        }
+                    }
+
+                    // Kiểm tra bảo toàn Sessions (vd: S_CODE_MISSED, S_UML_LOCKED — cả start/end/is_locked/status)
+                    std::set<std::string> checkedSessionIds;
+                    for (const auto& reqSessId : criteria.required_preserved_session_ids) {
+                        if (checkedSessionIds.insert(reqSessId).second) {
+                            checkSessionPreserved(reqSessId);
+                        }
+                    }
+                    if (criteria.verify_schedule_proposal && task.initial_schedule.has_value()) {
+                        for (const auto& origSs : task.initial_schedule->studySessions) {
+                            if (origSs.isLocked && checkedSessionIds.insert(origSs.id).second) {
+                                checkSessionPreserved(origSs.id);
+                            }
+                        }
+                    }
+
+                    // Kiểm tra chặt chẽ cho kịch bản Infeasible (BUG-04):
+                    // Không được bịa phiên học mới, phải có error.code == "NoValidSchedule",
+                    // reasons không rỗng, và unscheduled_tasks khớp cấu hình (nếu có).
+                    const bool checkingInfeasible =
+                        (criteria.expected_schedule_status.has_value()
+                         && *criteria.expected_schedule_status == "Infeasible")
+                        || (criteria.verify_schedule_proposal && status == "Infeasible");
+                    if (checkingInfeasible) {
+                        std::size_t newSessionCount = 0;
+                        for (const auto& ss : sessions) {
+                            if (!ss.is_object()) {
+                                ++newSessionCount;
+                                continue;
+                            }
+                            const std::string sid = ss.value("id", "");
+                            if (!initialSessionById.contains(sid)) {
+                                ++newSessionCount;
+                            }
+                        }
+                        recordCheck(newSessionCount == 0,
+                                    "Infeasible schedule fabricated " + std::to_string(newSessionCount) + " new study session(s)");
+
+                        const bool hasNoValidError = solverJson.contains("error")
+                            && solverJson["error"].is_object()
+                            && solverJson["error"].value("code", "") == "NoValidSchedule";
+                        recordCheck(hasNoValidError,
+                                    "Infeasible schedule_solver output missing error.code == 'NoValidSchedule'");
+
+                        const bool hasReasons = solverJson.contains("reasons")
+                            && solverJson["reasons"].is_array()
+                            && !solverJson["reasons"].empty();
+                        recordCheck(hasReasons, "Infeasible schedule_solver output has empty reasons");
+                    }
+
+                    // Đối chiếu unscheduled_tasks (missing_minutes) khi có cấu hình
+                    if (!criteria.expected_unscheduled_missing_minutes.empty()) {
+                        std::unordered_map<std::string, int> actualUnscheduled;
+                        bool unscheduledValid = solverJson.contains("unscheduled_tasks")
+                            && solverJson["unscheduled_tasks"].is_array();
+                        if (unscheduledValid) {
+                            for (const auto& ut : solverJson["unscheduled_tasks"]) {
+                                if (!ut.is_object() || !ut.contains("task_id") || !ut["task_id"].is_string()
+                                    || !ut.contains("missing_minutes") || !ut["missing_minutes"].is_number_integer()) {
+                                    unscheduledValid = false;
+                                    break;
+                                }
+                                actualUnscheduled[ut["task_id"].get<std::string>()] =
+                                    ut["missing_minutes"].get<int>();
+                            }
+                        }
+                        const bool matchesExpected = unscheduledValid
+                            && actualUnscheduled == criteria.expected_unscheduled_missing_minutes;
+                        recordCheck(matchesExpected,
+                                    "unscheduled_tasks missing_minutes mismatch expected criteria");
                     }
 
                     if (criteria.verify_schedule_proposal && status != "Infeasible") {
                         std::unordered_map<std::string, long long> deadlines;
-                        std::unordered_map<std::string, std::vector<std::string>> taskDependencies;
+                        // Lấy DAG dependencies trực tiếp từ BenchmarkTask (setup gốc),
+                        // sau đó bổ sung thêm nếu solverJson["tasks"] có khai báo.
+                        std::unordered_map<std::string, std::vector<std::string>> taskDependencies =
+                            task.task_dependencies;
                         if (solverJson.contains("tasks") && solverJson["tasks"].is_array()) {
                             for (const auto& t : solverJson["tasks"]) {
                                 if (t.is_object() && t.contains("task_id") && t["task_id"].is_string()) {
@@ -685,9 +839,13 @@ public:
                                         deadlines[tid] = t["official_deadline_utc_seconds"].get<long long>();
                                     }
                                     if (t.contains("dependencies") && t["dependencies"].is_array()) {
+                                        auto& depsVec = taskDependencies[tid];
                                         for (const auto& dep : t["dependencies"]) {
                                             if (dep.is_string()) {
-                                                taskDependencies[tid].push_back(dep.get<std::string>());
+                                                const std::string depId = dep.get<std::string>();
+                                                if (std::find(depsVec.begin(), depsVec.end(), depId) == depsVec.end()) {
+                                                    depsVec.push_back(depId);
+                                                }
                                             }
                                         }
                                     }
