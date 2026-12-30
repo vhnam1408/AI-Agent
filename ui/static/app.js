@@ -212,6 +212,23 @@
     return `${d}/${m}/${y}`;
   }
 
+  function fmtShortDueVN(utcSec, todayStr = vnTodayStr()) {
+    if (utcSec == null) return 'Chưa có hạn';
+    const p = vnParts(utcSec);
+    const dateStr = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+    const hm = `${pad2(p.hh)}:${pad2(p.mm)}`;
+    if (dateStr === todayStr) return `Hôm nay ${hm}`;
+    if (dateStr === addDaysStr(todayStr, -1)) return `Hôm qua ${hm}`;
+    if (dateStr === addDaysStr(todayStr, 1)) return `Ngày mai ${hm}`;
+    return `${pad2(p.d)}/${pad2(p.m)} ${hm}`;
+  }
+
+  function fmtTopbarTodayVN() {
+    const p = vnParts(Math.floor(Date.now() / 1000));
+    const dowLabel = p.dow === 0 ? 'CN' : `Thứ ${p.dow + 1}`;
+    return `${dowLabel}, ${pad2(p.d)}/${pad2(p.m)}/${p.y}`;
+  }
+
   function minsToTimeInput(mins) {
     const m = Math.max(0, Math.min(1439, Number(mins || 0)));
     return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
@@ -402,7 +419,45 @@
     document.getElementById('modal-root').classList.add('hidden');
   }
 
+  const TAB_TITLES = {
+    overview: 'Tổng quan',
+    tasks: 'Nhiệm vụ & Trích xuất',
+    calendar: 'Lịch học & Xuất ICS',
+    recovery: 'Phục hồi & Giả định',
+  };
+
+  function setCopilotOpen(open) {
+    const shell = document.getElementById('app-shell');
+    const toggleBtn = document.getElementById('btn-toggle-copilot');
+    const backdrop = document.getElementById('copilot-backdrop');
+    if (!shell) return;
+    const isNarrow = window.innerWidth <= 1280;
+    if (isNarrow) {
+      shell.classList.toggle('copilot-open', open);
+      shell.classList.remove('copilot-collapsed');
+      if (backdrop) backdrop.classList.toggle('hidden', !open);
+    } else {
+      shell.classList.toggle('copilot-collapsed', !open);
+      shell.classList.remove('copilot-open');
+      if (backdrop) backdrop.classList.add('hidden');
+    }
+    if (toggleBtn) toggleBtn.setAttribute('aria-pressed', open ? 'true' : 'false');
+    if (open) {
+      setTimeout(() => document.getElementById('chat-input')?.focus(), 80);
+    }
+  }
+
+  function closeMobileSidebar() {
+    document.getElementById('app-shell')?.classList.remove('sidebar-open');
+    document.getElementById('sidebar-backdrop')?.classList.add('hidden');
+  }
+
   function switchTab(tab) {
+    if (tab === 'assistant') {
+      closeMobileSidebar();
+      setCopilotOpen(true);
+      return;
+    }
     state.activeTab = tab;
     document.querySelectorAll('.nav-tab').forEach(btn => {
       const on = btn.dataset.tab === tab;
@@ -412,6 +467,9 @@
     document.querySelectorAll('.tab-panel').forEach(sec => {
       sec.classList.toggle('active', sec.id === `tab-${tab}`);
     });
+    const pageTitle = document.getElementById('workspace-page-title');
+    if (pageTitle && TAB_TITLES[tab]) pageTitle.textContent = TAB_TITLES[tab];
+    closeMobileSidebar();
     if (tab === 'calendar') renderCalendar();
   }
 
@@ -462,7 +520,10 @@
       : d.dataset === 'demo_recovery' ? 'Mẫu phục hồi' : 'Dữ liệu chính';
     const dsBadge = document.getElementById('hdr-dataset-badge');
     dsBadge.textContent = dsLabel;
-    dsBadge.className = `pill ${d.dataset === 'primary' ? 'pill-neutral' : 'pill-primary'}`;
+    dsBadge.className = `pill ${d.dataset === 'primary' ? 'pill-neutral' : 'pill-primary'} pill-xs`;
+
+    const todayEl = document.getElementById('topbar-today-label');
+    if (todayEl) todayEl.textContent = fmtTopbarTodayVN();
 
     const probe = d.probe || {};
     const aiPill = document.getElementById('hdr-ai-pill');
@@ -480,6 +541,94 @@
   }
 
   // ==================== TAB 1: TỔNG QUAN ====================
+  function renderChecklistRows(items, bucket, todayStr) {
+    if (!items.length) {
+      if (bucket === 'missed') return '<div class="check-empty">Không có nhiệm vụ bỏ lỡ.</div>';
+      if (bucket === 'today') return '<div class="check-empty">Hôm nay chưa có nhiệm vụ đến hạn.</div>';
+      if (bucket === 'upcoming') return '<div class="check-empty">Chưa có nhiệm vụ sắp tới.</div>';
+      return '';
+    }
+    const dueCls = bucket === 'missed' ? 'due-missed' : bucket === 'today' ? 'due-today' : 'due-upcoming';
+    return items.map(t => {
+      const isDone = t.status === 'Done';
+      const metaParts = [t.course_id || 'Chung', `${t.remaining_minutes ?? t.estimated_minutes ?? 0} phút`];
+      if (!isDone && t.priority === 'High') metaParts.push('Ưu tiên cao');
+      return `
+        <div class="check-row ${isDone ? 'is-done' : ''}">
+          <input type="checkbox" class="check-box" data-check-task="${esc(t.id)}" ${isDone ? 'checked' : ''} aria-label="Đánh dấu hoàn thành ${esc(t.title)}" />
+          <div class="check-body" data-open-task="${esc(t.id)}">
+            <div class="check-title">${esc(t.title)}</div>
+            <div class="check-meta">${esc(metaParts.join(' · '))}</div>
+          </div>
+          <span class="check-due ${isDone ? 'due-upcoming' : dueCls}">${esc(fmtShortDueVN(t.deadline_utc_seconds, todayStr))}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderOverviewChecklist() {
+    const d = state.data || {};
+    const nowSec = Math.floor(Date.now() / 1000);
+    const todayStr = vnTodayStr();
+    const prioRank = { High: 0, Mid: 1, Low: 2 };
+
+    const todaySessionTaskIds = new Set();
+    for (const s of (d.schedule?.study_sessions || [])) {
+      if (s.status === 'Cancelled' || s.start_utc_seconds == null) continue;
+      const p = vnParts(s.start_utc_seconds);
+      const sDate = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+      if (sDate === todayStr && s.task_id) todaySessionTaskIds.add(s.task_id);
+    }
+
+    const missed = [];
+    const today = [];
+    const upcoming = [];
+    const done = [];
+
+    for (const t of (d.tasks || [])) {
+      if (t.status === 'Cancelled') continue;
+      if (t.status === 'Done') {
+        done.push(t);
+        continue;
+      }
+      const hasDl = t.deadline_utc_seconds != null;
+      let dlDateStr = '';
+      if (hasDl) {
+        const p = vnParts(t.deadline_utc_seconds);
+        dlDateStr = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
+      }
+      if (hasDl && t.deadline_utc_seconds < nowSec) {
+        missed.push(t);
+      } else if (dlDateStr === todayStr || todaySessionTaskIds.has(t.id) || (t.status === 'InProgress' && !hasDl)) {
+        today.push(t);
+      } else {
+        upcoming.push(t);
+      }
+    }
+
+    missed.sort((a, b) => a.deadline_utc_seconds - b.deadline_utc_seconds);
+    const byDueThenPrio = (a, b) => {
+      const ad = a.deadline_utc_seconds ?? Number.POSITIVE_INFINITY;
+      const bd = b.deadline_utc_seconds ?? Number.POSITIVE_INFINITY;
+      if (ad !== bd) return ad - bd;
+      return (prioRank[a.priority] ?? 1) - (prioRank[b.priority] ?? 1);
+    };
+    today.sort(byDueThenPrio);
+    upcoming.sort(byDueThenPrio);
+    done.sort(byDueThenPrio);
+
+    document.getElementById('cnt-missed').textContent = missed.length;
+    document.getElementById('cnt-today').textContent = today.length;
+    document.getElementById('cnt-upcoming').textContent = upcoming.length;
+    document.getElementById('cnt-done').textContent = done.length;
+
+    document.getElementById('checklist-missed').innerHTML = renderChecklistRows(missed, 'missed', todayStr);
+    document.getElementById('checklist-today').innerHTML = renderChecklistRows(today, 'today', todayStr);
+    document.getElementById('checklist-upcoming').innerHTML = renderChecklistRows(upcoming, 'upcoming', todayStr);
+    document.getElementById('checklist-done').innerHTML = renderChecklistRows(done, 'done', todayStr);
+    document.getElementById('checklist-done-details').classList.toggle('hidden', done.length === 0);
+  }
+
   function renderOverview() {
     const d = state.data;
     const k = d.kpis || {};
@@ -493,17 +642,30 @@
     document.getElementById('sel-backend').value = cfg.backend || 'offline';
 
     const statusBox = document.getElementById('backend-status-box');
+    const summaryEl = document.getElementById('conn-summary-status');
     if (cfg.backend === 'offline') {
       statusBox.innerHTML = `<strong>Đang dùng chế độ ngoại tuyến</strong><br/>` +
         `<span class="muted">Trợ lý AI hiện chưa kết nối. Bạn vẫn có thể quản lý nhiệm vụ, lập lịch học và xuất tệp lịch bình thường.</span>`;
+      if (summaryEl) {
+        summaryEl.textContent = 'Chế độ ngoại tuyến';
+        summaryEl.style.color = 'var(--muted)';
+      }
     } else if (probe.reachable) {
       const visionNote = probe.supports_vision ? 'Hỗ trợ đọc hình ảnh' : 'Chưa hỗ trợ đọc hình ảnh';
       statusBox.innerHTML = `<strong style="color:var(--green)">Trợ lý AI đã sẵn sàng</strong> (${esc(BACKEND_LABELS[cfg.backend] || 'Trực tuyến')})<br/>` +
         `<span class="muted">Hỗ trợ trò chuyện &amp; lập kế hoạch tự động · ${visionNote}</span>`;
+      if (summaryEl) {
+        summaryEl.textContent = `Trực tuyến · ${BACKEND_LABELS[cfg.backend] || 'AI'}`;
+        summaryEl.style.color = 'var(--green)';
+      }
     } else {
       const friendly = friendlyError(probe.error || probe.message, probe.error_code);
       statusBox.innerHTML = `<strong style="color:var(--red)">Chưa kết nối được trợ lý AI</strong><br/>` +
         `<span class="muted">${esc(friendly)}</span>`;
+      if (summaryEl) {
+        summaryEl.textContent = 'Chưa kết nối';
+        summaryEl.style.color = 'var(--red)';
+      }
     }
 
     document.querySelectorAll('.dataset-btn').forEach(btn => {
@@ -511,47 +673,57 @@
     });
     document.getElementById('btn-reseed-demo').classList.toggle('hidden', d.dataset === 'primary');
 
-    // Overdue alert
-    const overdue = d.overdue_tasks || [];
-    const overdueCard = document.getElementById('overdue-alert-card');
-    overdueCard.classList.toggle('hidden', overdue.length === 0);
-    document.getElementById('overdue-list').innerHTML = overdue.map(t => `
-      <div class="list-item">
-        <div><strong>${esc(t.title)}</strong>${t.course_id ? ` <span class="muted small">(${esc(t.course_id)})</span>` : ''}</div>
-        <span class="pill pill-danger">Trễ hạn: ${fmtDateTimeVN(t.deadline_utc_seconds)}</span>
-      </div>
-    `).join('');
+    // Coastal banner daily progress
+    const activeTasks = (d.tasks || []).filter(t => t.status !== 'Cancelled');
+    const totalCount = activeTasks.length;
+    const doneCount = activeTasks.filter(t => t.status === 'Done').length;
+    const pendingCount = totalCount - doneCount;
+    const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
+    const progText = document.getElementById('banner-progress-text');
+    const progPct = document.getElementById('banner-progress-pct');
+    const progFill = document.getElementById('banner-progress-fill');
+    const bannerSub = document.getElementById('banner-subtitle');
+    if (progText) progText.textContent = `${doneCount}/${totalCount} nhiệm vụ đã xong`;
+    if (progPct) progPct.textContent = `${pct}%`;
+    if (progFill) progFill.style.width = `${pct}%`;
+    if (bannerSub) {
+      if (totalCount === 0) {
+        bannerSub.textContent = 'Thêm nhiệm vụ đầu tiên hoặc tải thời khóa biểu để bắt đầu nhé.';
+      } else if (pendingCount === 0) {
+        bannerSub.textContent = 'Tuyệt vời! Bạn đã hoàn thành toàn bộ nhiệm vụ hiện có.';
+      } else {
+        bannerSub.textContent = `Bạn còn ${pendingCount} nhiệm vụ đang chờ — hoàn thành từng mục một nhé.`;
+      }
+    }
 
-    // Upcoming deadlines
-    const up = (d.upcoming_deadlines || []).slice(0, 6);
-    const upWrap = document.getElementById('overview-deadlines');
-    upWrap.innerHTML = up.length ? up.map(t => `
-      <div class="list-item">
-        <div>
-          <strong>${esc(t.title)}</strong>
-          <div class="muted small">${esc(t.course_id || 'Môn học')} · Còn ${t.remaining_minutes}/${t.estimated_minutes} phút</div>
-        </div>
-        <span class="pill ${t.priority === 'High' ? 'pill-danger' : 'pill-primary'}">${fmtDateTimeVN(t.deadline_utc_seconds)}</span>
-      </div>
-    `).join('') : '<div class="muted small">Chưa có hạn chót sắp tới.</div>';
+    // Interactive 3-bucket task checklist
+    renderOverviewChecklist();
 
-    // Confirmed sessions
+    // Confirmed upcoming sessions (minimal hairline list)
     const tMap = taskTitleMap();
-    const sessions = (d.schedule?.study_sessions || []).slice().sort((a, b) => a.start_utc_seconds - b.start_utc_seconds).slice(0, 6);
+    const sessions = (d.schedule?.study_sessions || []).slice().sort((a, b) => a.start_utc_seconds - b.start_utc_seconds).slice(0, 7);
     const sesWrap = document.getElementById('overview-sessions');
+    const emptyArt = `
+      <svg class="empty-coastal-art" viewBox="0 0 96 64" fill="none" aria-hidden="true">
+        <path d="M8 46C22 36 36 52 52 44C66 36 78 46 88 40L88 58L8 58Z" fill="#E3F4F8"/>
+        <path d="M8 50C24 42 40 56 58 49C72 44 80 50 88 47" stroke="#189AB4" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
+        <path d="M46 18C35 18 26 26.2 26 36.2C26 39.2 27 42 28.6 44.4L38 48H54L63.4 44.4C65 42 66 39.2 66 36.2C66 26.2 57 18 46 18Z" fill="#FBF0E2" stroke="#D5C2A8" stroke-width="1.6"/>
+        <path d="M46 18V48M38 48L34.5 22.8M54 48L57.5 22.8" stroke="#D5C2A8" stroke-width="1.2" opacity="0.75"/>
+        <path d="M72 24L73.6 27.6L77.5 28L74.5 30.6L75.4 34.4L72 32.4L68.6 34.4L69.5 30.6L66.5 28L70.4 27.6Z" fill="#E06D53" opacity="0.82"/>
+      </svg>`;
     sesWrap.innerHTML = sessions.length ? sessions.map(s => {
       const task = tMap.get(s.task_id);
       const { pill: pillCls, label: statusText } = sessionPresentation(s);
       return `
-        <div class="list-item" data-session-id="${esc(s.id)}">
-          <div>
-            <strong>${esc(task ? task.title : 'Buổi tự học')}</strong>
-            <div class="muted small">${fmtDateTimeVN(s.start_utc_seconds)} – ${fmtTimeVN(s.end_utc_seconds)}${s.is_locked ? ' · Đã khóa' : ''}</div>
+        <div class="minimal-row" data-session-id="${esc(s.id)}">
+          <div style="min-width:0">
+            <div class="check-title">${esc(task ? task.title : 'Buổi tự học')}</div>
+            <div class="check-meta">${fmtDateTimeVN(s.start_utc_seconds)} – ${fmtTimeVN(s.end_utc_seconds)}${s.is_locked ? ' · Đã khóa' : ''}</div>
           </div>
-          <span class="pill ${pillCls}">${esc(statusText)}</span>
+          <span class="pill ${pillCls} pill-xs">${esc(statusText)}</span>
         </div>
       `;
-    }).join('') : '<div class="muted small">Chưa có buổi học đã xác nhận. Hãy mở tab Lịch học để tạo lịch đề xuất.</div>';
+    }).join('') : `<div class="minimal-empty">${emptyArt}<div>Chưa có buổi học đã xác nhận.</div><button class="btn btn-outline btn-sm mt-8" data-goto-tab="calendar">Lập lịch ngay</button></div>`;
   }
 
   // ==================== TAB 2: TRỢ LÝ AI ====================
@@ -1356,6 +1528,34 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab));
     });
 
+    const toggleCopilotBtn = document.getElementById('btn-toggle-copilot');
+    if (toggleCopilotBtn) {
+      toggleCopilotBtn.onclick = () => {
+        const shell = document.getElementById('app-shell');
+        const isNarrow = window.innerWidth <= 1280;
+        const currentlyOpen = isNarrow
+          ? shell.classList.contains('copilot-open')
+          : !shell.classList.contains('copilot-collapsed');
+        setCopilotOpen(!currentlyOpen);
+      };
+    }
+    const closeCopilotBtn = document.getElementById('btn-close-copilot');
+    if (closeCopilotBtn) closeCopilotBtn.onclick = () => setCopilotOpen(false);
+    const copilotBackdrop = document.getElementById('copilot-backdrop');
+    if (copilotBackdrop) copilotBackdrop.onclick = () => setCopilotOpen(false);
+
+    const toggleSidebarBtn = document.getElementById('btn-toggle-sidebar');
+    if (toggleSidebarBtn) {
+      toggleSidebarBtn.onclick = () => {
+        const shell = document.getElementById('app-shell');
+        const open = !shell.classList.contains('sidebar-open');
+        shell.classList.toggle('sidebar-open', open);
+        document.getElementById('sidebar-backdrop')?.classList.toggle('hidden', !open);
+      };
+    }
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    if (sidebarBackdrop) sidebarBackdrop.onclick = closeMobileSidebar;
+
     document.getElementById('modal-close').onclick = closeModal;
     document.getElementById('modal-backdrop').onclick = closeModal;
     document.getElementById('btn-open-advanced').onclick = () => {
@@ -1365,6 +1565,59 @@
     document.getElementById('btn-close-advanced').onclick = () => document.getElementById('advanced-drawer').classList.add('hidden');
     document.getElementById('drawer-backdrop').onclick = () => document.getElementById('advanced-drawer').classList.add('hidden');
     document.getElementById('tech-details-toggle').addEventListener('toggle', renderAdvancedDrawer);
+
+    // Tab 1: Overview Checklist & Quick Add Actions
+    const topbarAddBtn = document.getElementById('btn-topbar-add-task');
+    if (topbarAddBtn) topbarAddBtn.onclick = () => openTaskModal(null);
+    const checklistAddBtn = document.getElementById('btn-checklist-add');
+    if (checklistAddBtn) checklistAddBtn.onclick = () => openTaskModal(null);
+
+    const checklistEl = document.getElementById('overview-checklist');
+    if (checklistEl) {
+      checklistEl.addEventListener('change', async (ev) => {
+        const cb = ev.target.closest('input[data-check-task]');
+        if (!cb) return;
+        const taskId = cb.dataset.checkTask;
+        const t = (state.data?.tasks || []).find(x => x.id === taskId);
+        if (!t) return;
+        const row = cb.closest('.check-row');
+        const nextChecked = cb.checked;
+        const nextStatus = nextChecked ? 'Done' : 'Todo';
+        const nextRemaining = nextStatus === 'Done'
+          ? 0
+          : (t.remaining_minutes > 0 ? t.remaining_minutes : t.estimated_minutes);
+        cb.disabled = true;
+        row?.classList.add('is-busy');
+        const res = await apiPost('/api/op', {
+          op: 'task_update',
+          task: { ...t, status: nextStatus, remaining_minutes: nextRemaining },
+        });
+        if (!res.ok) {
+          cb.checked = !nextChecked;
+          cb.disabled = false;
+          row?.classList.remove('is-busy');
+          toast(friendlyError(res.error, res.error_code), 'error');
+          return;
+        }
+        toast(nextStatus === 'Done' ? 'Đã hoàn thành nhiệm vụ.' : 'Đã mở lại nhiệm vụ.', 'success');
+        await loadState(true);
+      });
+
+      checklistEl.addEventListener('click', (ev) => {
+        const openEl = ev.target.closest('[data-open-task]');
+        if (!openEl) return;
+        const t = (state.data?.tasks || []).find(x => x.id === openEl.dataset.openTask);
+        if (t) openTaskModal(t);
+      });
+    }
+
+    const overviewSessionsEl = document.getElementById('overview-sessions');
+    if (overviewSessionsEl) {
+      overviewSessionsEl.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('[data-goto-tab]');
+        if (btn) switchTab(btn.dataset.gotoTab);
+      });
+    }
 
     // Tab 1: Assistant Mode & Datasets
     document.getElementById('sel-backend').onchange = async (ev) => {
