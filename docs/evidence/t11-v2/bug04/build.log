@@ -1,0 +1,140 @@
+[1/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/SkillLoader.cpp" for CXX dependencies
+[2/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/client/tool_parser.cpp" for CXX dependencies
+[3/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/agent_loop.cpp" for CXX dependencies
+[4/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/tool_registry.cpp" for CXX dependencies
+[5/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/scheduler/priority_strategy.cpp" for CXX dependencies
+[6/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/dependency_dag.cpp" for CXX dependencies
+[7/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/scheduler/constraint_validator.cpp" for CXX dependencies
+[8/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/scheduler/scheduler.cpp" for CXX dependencies
+[9/128] Generating CXX dyndep file CMakeFiles/agent_core.dir/CXX.dd
+[10/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ConflictCheckerTool.cpp" for CXX dependencies
+[11/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ScheduleSolverTool.cpp" for CXX dependencies
+[12/128] Generating CXX dyndep file CMakeFiles/scheduler_core.dir/CXX.dd
+[13/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/main.cpp" for CXX dependencies
+[14/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/api_cli.cpp" for CXX dependencies
+[15/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/agent_cli.cpp" for CXX dependencies
+[16/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/schedule_cli.cpp" for CXX dependencies
+[17/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/deadline_extractor.cpp" for CXX dependencies
+[18/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/deadline_confirmation.cpp" for CXX dependencies
+[19/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/Task.cpp" for CXX dependencies
+[20/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/TaskRepository.cpp" for CXX dependencies
+[21/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/calculator_tool.cpp" for CXX dependencies
+[22/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/sqlite_task_repository.cpp" for CXX dependencies
+[23/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/exec_tool.cpp" for CXX dependencies
+[24/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/file_tool.cpp" for CXX dependencies
+[25/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/memory_tool.cpp" for CXX dependencies
+[26/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/client/ollama_client.cpp" for CXX dependencies
+[27/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/task_decomposer.cpp" for CXX dependencies
+[28/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/task_management_tool.cpp" for CXX dependencies
+[29/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/TaskLookupTool.cpp" for CXX dependencies
+[30/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ics_exporter_tool.cpp" for CXX dependencies
+[31/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/harness/trajectory.cpp" for CXX dependencies
+[32/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/web_search_tool.cpp" for CXX dependencies
+[33/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/deadline_extractor.cpp" for CXX dependencies
+[34/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/agent_cli.cpp" for CXX dependencies
+[35/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/schedule_cli.cpp" for CXX dependencies
+[36/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/benchmark/run_eval.cpp" for CXX dependencies
+[37/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/calculator_tool.cpp" for CXX dependencies
+[38/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/deadline_confirmation.cpp" for CXX dependencies
+[39/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/exec_tool.cpp" for CXX dependencies
+[40/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/memory_tool.cpp" for CXX dependencies
+[41/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ics_exporter_tool.cpp" for CXX dependencies
+[42/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/task_decomposer.cpp" for CXX dependencies
+[43/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/web_search_tool.cpp" for CXX dependencies
+[44/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/task_management_tool.cpp" for CXX dependencies
+[45/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/TaskLookupTool.cpp" for CXX dependencies
+[46/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/harness/trajectory.cpp" for CXX dependencies
+[47/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/Task.cpp" for CXX dependencies
+[48/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/file_tool.cpp" for CXX dependencies
+[49/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/TaskRepository.cpp" for CXX dependencies
+[50/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/tests/scheduler_test.cpp" for CXX dependencies
+[51/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/sqlite_task_repository.cpp" for CXX dependencies
+[52/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/tests/constraint_validator_test.cpp" for CXX dependencies
+[53/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/client/ollama_client.cpp" for CXX dependencies
+[54/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/tests/recovery_test.cpp" for CXX dependencies
+[55/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/sqlite_task_repository.cpp" for CXX dependencies
+[56/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/models/Task.cpp" for CXX dependencies
+[57/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/memory_tool.cpp" for CXX dependencies
+[58/128] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/tests/sqlite_task_repository_test.cpp" for CXX dependencies
+[59/128] Building CXX object CMakeFiles/agent_core.dir/src/agent/SkillLoader.cpp.obj
+[60/128] Building CXX object CMakeFiles/scheduler_core.dir/src/scheduler/priority_strategy.cpp.obj
+[61/128] Building CXX object CMakeFiles/agent_core.dir/src/client/tool_parser.cpp.obj
+[62/128] Building CXX object CMakeFiles/agent_core.dir/src/agent/tool_registry.cpp.obj
+[63/128] Building CXX object CMakeFiles/scheduler_core.dir/src/tools/dependency_dag.cpp.obj
+[64/128] Building CXX object CMakeFiles/agent_core.dir/src/agent/agent_loop.cpp.obj
+[65/128] Building CXX object CMakeFiles/scheduler_core.dir/src/scheduler/constraint_validator.cpp.obj
+[66/128] Generating CXX dyndep file CMakeFiles/ai_agent.dir/CXX.dd
+[67/128] Generating CXX dyndep file CMakeFiles/run_eval.dir/CXX.dd
+[68/128] Generating CXX dyndep file CMakeFiles/scheduler_test.dir/CXX.dd
+[69/128] Generating CXX dyndep file CMakeFiles/constraint_validator_test.dir/CXX.dd
+[70/128] Generating CXX dyndep file CMakeFiles/recovery_test.dir/CXX.dd
+[71/128] Generating CXX dyndep file CMakeFiles/sqlite_task_repository_test.dir/CXX.dd
+[72/128] Linking CXX static library libagent_core.a
+[73/128] Building CXX object CMakeFiles/scheduler_core.dir/src/tools/ConflictCheckerTool.cpp.obj
+[74/128] Building CXX object CMakeFiles/scheduler_core.dir/src/scheduler/scheduler.cpp.obj
+[75/128] Building CXX object CMakeFiles/ai_agent.dir/src/main.cpp.obj
+[76/128] Building CXX object CMakeFiles/scheduler_core.dir/src/tools/ScheduleSolverTool.cpp.obj
+In file included from D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ScheduleSolverTool.cpp:3:
+D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/include/nlohmann/json.hpp: In static member function 'static CharType nlohmann::json_abi_v3_11_3::detail::binary_writer<BasicJsonType, CharType>::to_char_type(uint8_t)':
+D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/include/nlohmann/json.hpp:16844:28: warning: 'template<class _Tp> struct std::is_trivial' is deprecated: use 'is_trivially_default_constructible && is_trivially_copyable' instead [-Wdeprecated-declarations]
+16844 |         static_assert(std::is_trivial<CharType>::value, "CharType must be trivial");
+      |                            ^~~~~~~~~~
+In file included from C:/msys64/ucrt64/include/c++/15.2.0/concepts:48,
+                 from D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/agent/Tool.h:3,
+                 from D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ScheduleSolverTool.h:3,
+                 from D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/src/tools/ScheduleSolverTool.cpp:1:
+C:/msys64/ucrt64/include/c++/15.2.0/type_traits:898:5: note: declared here
+  898 |     is_trivial
+      |     ^~~~~~~~~~
+[77/128] Linking CXX static library libscheduler_core.a
+[78/128] Building CXX object CMakeFiles/ai_agent.dir/src/agent/agent_cli.cpp.obj
+[79/128] Building CXX object CMakeFiles/ai_agent.dir/src/agent/deadline_confirmation.cpp.obj
+[80/128] Building CXX object CMakeFiles/ai_agent.dir/src/models/Task.cpp.obj
+[81/128] Building CXX object CMakeFiles/ai_agent.dir/src/models/TaskRepository.cpp.obj
+[82/128] Building CXX object CMakeFiles/ai_agent.dir/src/agent/deadline_extractor.cpp.obj
+[83/128] Building CXX object CMakeFiles/ai_agent.dir/src/agent/schedule_cli.cpp.obj
+[84/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/calculator_tool.cpp.obj
+[85/128] Building CXX object CMakeFiles/ai_agent.dir/src/agent/api_cli.cpp.obj
+[86/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/exec_tool.cpp.obj
+[87/128] Building CXX object CMakeFiles/ai_agent.dir/src/models/sqlite_task_repository.cpp.obj
+[88/128] Building CXX object CMakeFiles/ai_agent.dir/src/client/ollama_client.cpp.obj
+[89/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/file_tool.cpp.obj
+[90/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/memory_tool.cpp.obj
+[91/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/task_decomposer.cpp.obj
+[92/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/task_management_tool.cpp.obj
+[93/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/web_search_tool.cpp.obj
+[94/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/TaskLookupTool.cpp.obj
+[95/128] Building CXX object CMakeFiles/ai_agent.dir/src/harness/trajectory.cpp.obj
+[96/128] Building CXX object CMakeFiles/ai_agent.dir/src/tools/ics_exporter_tool.cpp.obj
+[97/128] Building CXX object CMakeFiles/run_eval.dir/src/agent/agent_cli.cpp.obj
+[98/128] Building CXX object CMakeFiles/run_eval.dir/src/agent/deadline_extractor.cpp.obj
+[99/128] Building CXX object CMakeFiles/run_eval.dir/src/agent/deadline_confirmation.cpp.obj
+[100/128] Building CXX object CMakeFiles/run_eval.dir/src/agent/schedule_cli.cpp.obj
+[101/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/calculator_tool.cpp.obj
+[102/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/exec_tool.cpp.obj
+[103/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/web_search_tool.cpp.obj
+[104/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/memory_tool.cpp.obj
+[105/128] Building CXX object CMakeFiles/run_eval.dir/benchmark/run_eval.cpp.obj
+[106/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/ics_exporter_tool.cpp.obj
+[107/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/task_management_tool.cpp.obj
+[108/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/task_decomposer.cpp.obj
+[109/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/TaskLookupTool.cpp.obj
+[110/128] Building CXX object CMakeFiles/run_eval.dir/src/models/Task.cpp.obj
+[111/128] Building CXX object CMakeFiles/run_eval.dir/src/harness/trajectory.cpp.obj
+[112/128] Building CXX object CMakeFiles/run_eval.dir/src/models/TaskRepository.cpp.obj
+[113/128] Building CXX object CMakeFiles/run_eval.dir/src/tools/file_tool.cpp.obj
+[114/128] Building CXX object CMakeFiles/scheduler_test.dir/tests/scheduler_test.cpp.obj
+[115/128] Building CXX object CMakeFiles/constraint_validator_test.dir/tests/constraint_validator_test.cpp.obj
+[116/128] Building CXX object CMakeFiles/recovery_test.dir/tests/recovery_test.cpp.obj
+[117/128] Building CXX object CMakeFiles/run_eval.dir/src/client/ollama_client.cpp.obj
+[118/128] Building CXX object CMakeFiles/run_eval.dir/src/models/sqlite_task_repository.cpp.obj
+[119/128] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/models/Task.cpp.obj
+[120/128] Linking CXX executable ai_agent.exe
+[121/128] Linking CXX executable run_eval.exe
+[122/128] Linking CXX executable scheduler_test.exe
+[123/128] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/tests/sqlite_task_repository_test.cpp.obj
+[124/128] Linking CXX executable constraint_validator_test.exe
+[125/128] Linking CXX executable recovery_test.exe
+[126/128] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/models/sqlite_task_repository.cpp.obj
+[127/128] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/tools/memory_tool.cpp.obj
+[128/128] Linking CXX executable sqlite_task_repository_test.exe

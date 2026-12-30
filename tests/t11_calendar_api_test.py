@@ -96,6 +96,69 @@ def run(binary, data):
         assert hashlib.sha256(app.db_path_for("primary").read_bytes()).hexdigest() == before
     print("PASS dataset separation and persisted limits")
 
+    # BUG-04: actual first-load/reseed flow and fixed-clock boundary coverage.
+    def check_seed(state):
+        sessions = {x["id"]: x for x in state["schedule"]["study_sessions"]}
+        missed, future = sessions["S_CODE_MISSED"], sessions["S_UML_LOCKED"]
+        assert missed["status"] == "Missed" and missed["end_utc_seconds"] < state["now_utc_seconds"], state
+        assert missed["end_utc_seconds"] - missed["start_utc_seconds"] == 90 * 60
+        assert future["status"] == "Planned" and future["is_locked"]
+        assert future["start_utc_seconds"] > state["now_utc_seconds"]
+        assert not any(x["status"] == "Missed" and x["end_utc_seconds"] >= state["now_utc_seconds"] for x in sessions.values())
+        return sessions
+
+    # First creation of demo_recovery occurred in the dataset loop above.
+    check_seed(app.switch_dataset("demo_recovery"))
+    check_seed(app.switch_dataset("demo_recovery", reseed=True))
+    for hour, minute in [(0, 0), (12, 48), (19, 0), (20, 29), (20, 30), (20, 31), (23, 59)]:
+        clock = datetime(2026, 12, 30, hour, minute, tzinfo=vn)
+        now = int(clock.timestamp())
+        op("seed_demo", scenario="recovery", now_utc_seconds=now)
+        sessions = check_seed(op("get_state", now_utc_seconds=now))
+        expected_day = clock.date() if (hour, minute) > (20, 30) else (clock - timedelta(days=1)).date()
+        actual_start = datetime.fromtimestamp(sessions["S_CODE_MISSED"]["start_utc_seconds"], vn)
+        assert actual_start.date() == expected_day and (actual_start.hour, actual_start.minute) == (19, 0)
+    print("PASS BUG-04 seed/reseed: 7 fixed-clock cases (00:00, 12:48, 19:00, 20:29, 20:30, 20:31, 23:59)")
+
+    # Manual states are authoritative, even when their timestamps cross now.
+    now = int(datetime(2026, 12, 31, 0, 1, tzinfo=vn).timestamp())
+    op("seed_demo", scenario="recovery", now_utc_seconds=now)
+    original = check_seed(op("get_state", now_utc_seconds=now))
+    op("session_update_status", session_id="S_CODE_MISSED", status="Planned")
+    op("session_update_status", session_id="S_UML_LOCKED", status="Missed")
+    reopened = reopen()
+    reopened.switch_dataset("demo_recovery")
+    later = reopened.call_cpp_api({"op": "get_state", "now_utc_seconds": now + 3 * 86400})
+    persisted = {x["id"]: x for x in later["schedule"]["study_sessions"]}
+    assert persisted["S_CODE_MISSED"]["status"] == "Planned"
+    assert persisted["S_UML_LOCKED"]["status"] == "Missed" and persisted["S_UML_LOCKED"]["is_locked"]
+    assert all(persisted[sid]["start_utc_seconds"] == x["start_utc_seconds"] for sid, x in original.items())
+    print("PASS BUG-04 explicit future Missed and past Planned remain unchanged on reopen/time advance")
+
+    # Explicit restore resets the demo, then use real Adaptive Recovery preview/commit.
+    check_seed(app.switch_dataset("demo_recovery", reseed=True))
+    state = app.full_state()
+    clock = state["now_utc_seconds"]
+    before_schedule = state["schedule"]
+    preview = op("recovery_preview", missed_session_id="S_CODE_MISSED", study_window=state["study_window"],
+                 now_utc_seconds=clock, planning_days=14)
+    assert preview["validation"]["valid"], preview
+    assert preview["proposal"]["status"] == "Scheduled", preview
+    assert preview["missed_minutes"] == preview["recovered_minutes"] == 90, preview
+    assert all(x["start_utc_seconds"] >= clock and x["task_id"] == "T_CODE" for x in preview["added_sessions"]), preview
+    assert app.full_state()["schedule"] == before_schedule, "preview wrote confirmed schedule"
+    op("schedule_commit", user_confirmed=True, study_window=state["study_window"],
+       proposed_schedule=preview["proposal"]["proposed_schedule"], recovery_links=preview["recovery_links"],
+       now_utc_seconds=clock)
+    reopened = reopen()
+    saved = reopened.switch_dataset("demo_recovery")["schedule"]
+    added = [x for x in saved["study_sessions"] if x.get("recovered_from_session_id") == "S_CODE_MISSED"]
+    assert sum(x["end_utc_seconds"] - x["start_utc_seconds"] for x in added) == 90 * 60
+    for old in before_schedule["study_sessions"]:
+        assert old in saved["study_sessions"], old
+    assert hashlib.sha256(app.db_path_for("primary").read_bytes()).hexdigest() == before
+    print("PASS BUG-04 Adaptive Recovery 90 minutes, preview read-only, commit/reopen, locked and missed retained, primary unchanged")
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:

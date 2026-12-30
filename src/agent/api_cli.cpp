@@ -982,7 +982,15 @@ int run_api_application(int argc, char* argv[]) {
                 sch.fixedEvents.push_back({"FE_OOP", "Giờ Lý thuyết OOP (F203)", {base08 + hours{1}, base08 + hours{3}}});
                 sch.fixedEvents.push_back({"FE_LAB", "Thực hành CSDL (PM_D202)", {base08 + hours{6}, base08 + hours{8}}});
                 sch.studySessions.push_back({"S_UML_LOCKED", "T_UML", {base08 + hours{3}, base08 + hours{4} + minutes{30}}, true, SessionStatus::Planned});
-                sch.studySessions.push_back({"S_CODE_MISSED", "T_CODE", {base08 - days{1} + hours{11}, base08 - days{1} + hours{12} + minutes{30}}, false, SessionStatus::Missed});
+                // Use the most recent fully finished 19:00-20:30 VN evening.
+                // Never seed a future/in-progress session as Missed.
+                TimePoint missedStart = base08 - days{1} + hours{11};
+                TimePoint missedEnd = missedStart + minutes{90};
+                if (missedEnd >= now) {
+                    missedStart -= days{1};
+                    missedEnd -= days{1};
+                }
+                sch.studySessions.push_back({"S_CODE_MISSED", "T_CODE", {missedStart, missedEnd}, false, SessionStatus::Missed});
                 window.maxDailyStudyMinutes = minutes{240};
             } else {
                 tasks.push_back(mk("T_OOP_PROJ", "Đồ án OOP — Kiến trúc & C++23/26", "CSC10003", Priority::High, TaskStatus::Todo, 180, 180, base08 + days{4} + hours{12}, {}));

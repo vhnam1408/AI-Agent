@@ -76,6 +76,13 @@
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function labelStatus(s) { return STATUS_LABELS[s] || 'Đang chờ'; }
+  // All views derive session styling from the persisted status, not wall-clock time.
+  function sessionPresentation(s) {
+    if (s.status === 'Completed') return { kind: 'completed', css: 'ev-completed', pill: 'pill-online', label: labelStatus(s.status) };
+    if (s.status === 'Missed') return { kind: 'missed', css: 'ev-missed', pill: 'pill-offline', label: labelStatus(s.status) };
+    if (s.is_locked) return { kind: 'locked', css: 'ev-locked', pill: 'pill-neutral', label: s.status === 'Planned' ? labelStatus('Locked') : labelStatus(s.status) };
+    return { kind: 'study', css: 'ev-study', pill: 'pill-primary', label: labelStatus(s.status) };
+  }
   function labelPriority(p) { return PRIORITY_LABELS[p] || 'Trung bình'; }
   function labelTool(name) { return TOOL_LABELS[name] || 'Xử lý yêu cầu'; }
 
@@ -534,12 +541,9 @@
     const sesWrap = document.getElementById('overview-sessions');
     sesWrap.innerHTML = sessions.length ? sessions.map(s => {
       const task = tMap.get(s.task_id);
-      const pillCls = s.status === 'Completed' ? 'pill-online'
-        : s.status === 'Missed' ? 'pill-offline'
-        : s.is_locked ? 'pill-neutral' : 'pill-primary';
-      const statusText = s.is_locked && s.status === 'Planned' ? 'Đã khóa' : labelStatus(s.status);
+      const { pill: pillCls, label: statusText } = sessionPresentation(s);
       return `
-        <div class="list-item">
+        <div class="list-item" data-session-id="${esc(s.id)}">
           <div>
             <strong>${esc(task ? task.title : 'Buổi tự học')}</strong>
             <div class="muted small">${fmtDateTimeVN(s.start_utc_seconds)} – ${fmtTimeVN(s.end_utc_seconds)}${s.is_locked ? ' · Đã khóa' : ''}</div>
@@ -854,10 +858,7 @@
 
     for (const ss of (d.schedule?.study_sessions || [])) {
       const task = tMap.get(ss.task_id);
-      let kind = 'study', css = 'ev-study';
-      if (ss.status === 'Completed') { kind = 'completed'; css = 'ev-completed'; }
-      else if (ss.status === 'Missed') { kind = 'missed'; css = 'ev-missed'; }
-      else if (ss.is_locked) { kind = 'locked'; css = 'ev-locked'; }
+      const { kind, css } = sessionPresentation(ss);
 
       if (state.filters.has(kind)) {
         events.push({
@@ -1163,7 +1164,7 @@
     openModal('Chi tiết buổi tự học', `
       <p><strong>${esc(t ? t.title : 'Buổi tự học')}</strong></p>
       <p class="muted">Thời gian: ${fmtDateTimeVN(ss.start_utc_seconds)} – ${fmtTimeVN(ss.end_utc_seconds)}</p>
-      <p class="muted">Trạng thái: <strong>${esc(labelStatus(ss.status))}</strong> · Khóa cố định: <strong>${ss.is_locked ? 'Đã khóa' : 'Chưa khóa'}</strong></p>
+      <p class="muted">Trạng thái: <span class="pill ${sessionPresentation(ss).pill}">${esc(labelStatus(ss.status))}</span> · Khóa cố định: <strong>${ss.is_locked ? 'Đã khóa' : 'Chưa khóa'}</strong></p>
       ${ss.recovered_from_session_id ? `<p class="muted small">Đây là buổi học bù cho một buổi đã bỏ lỡ trước đó.</p>` : ''}
       <div class="btn-group mt-12">
         <button class="btn btn-primary btn-sm" data-ss-set="Completed">Hoàn thành</button>

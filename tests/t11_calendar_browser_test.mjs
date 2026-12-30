@@ -201,6 +201,107 @@ try {
   assert.equal((await current()).start_utc_seconds,at(1,12));
   assert.equal((await request('/api/state')).pending_proposal,null);
   console.log('PASS browser reversed/equal window in schedule and What-if, no saved change');
+  // BUG-04: verify real recovery dataset, all three views, manual persistence,
+  // explicit reseed and Adaptive Recovery preview + commit.
+  const recoveryState = () => request('/api/state');
+  const sessionOf = (st,id) => st.schedule.study_sessions.find(x=>x.id===id);
+  const missedId='S_CODE_MISSED', futureId='S_UML_LOCKED';
+  async function verifyRecoverySeed() {
+    const st=await recoveryState();
+    const missed=sessionOf(st,missedId), future=sessionOf(st,futureId);
+    assert.equal(st.dataset,'demo_recovery');
+    assert.equal(missed.status,'Missed');
+    assert(missed.end_utc_seconds < st.now_utc_seconds);
+    assert.equal(missed.end_utc_seconds-missed.start_utc_seconds,90*60);
+    assert.equal(future.status,'Planned');
+    assert(future.is_locked && future.start_utc_seconds > st.now_utc_seconds);
+    assert(!st.schedule.study_sessions.some(x=>x.status==='Missed' && x.end_utc_seconds>=st.now_utc_seconds));
+    return st;
+  }
+  await click('[data-tab="overview"]');
+  await click('[data-dataset="demo_recovery"]');
+  await wait(async()=> (await recoveryState()).dataset==='demo_recovery' && await has('[data-session-id="'+missedId+'"]'),'recovery dataset rendered');
+  await verifyRecoverySeed();
+  const overviewBadge=(id,cls)=>'[data-session-id="'+id+'"] .pill.'+cls;
+  assert(await has(overviewBadge(missedId,'pill-offline')));
+  assert(await has(overviewBadge(futureId,'pill-neutral')));
+  const capture=async name=>{
+    if(process.env.T11_EVIDENCE_DIR){
+      const shot=await cdp('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});
+      await writeFile(resolve(process.env.T11_EVIDENCE_DIR,name),Buffer.from(shot.data,'base64'));
+    }
+  };
+  await capture('browser-bug04-overview.png');
+  async function showSession(id) {
+    const st=await recoveryState();
+    const ss=sessionOf(st,id);
+    const distance=Math.round((Date.parse(dateStr(ss.start_utc_seconds))-Date.parse(dateStr(st.now_utc_seconds)))/86400000);
+    await click('[data-tab="calendar"]');
+    await click('[data-cal-view="day"]');
+    await click('#cal-today');
+    for(let i=0;i<Math.abs(distance);i++) await click(distance<0?'#cal-prev':'#cal-next');
+    const sel='[data-ev-id="'+id+'"]';
+    await wait(()=>has(sel),'session shown on correct date '+id);
+    return sel;
+  }
+  async function checkViews(id,css,pill,text) {
+    const sel=await showSession(id);
+    assert(await has(sel+'.'+css),css);
+    assert(await has(overviewBadge(id,pill)),pill);
+    await click(sel);
+    assert(await has('#modal-body .pill.'+pill));
+    assert((await ev("document.querySelector('#modal-body .pill').textContent")).includes(text));
+    await click('#modal-close');
+  }
+  await checkViews(missedId,'ev-missed','pill-offline','Đã bỏ lỡ');
+  await capture('browser-bug04-past.png');
+  await checkViews(futureId,'ev-locked','pill-neutral','Đang chờ');
+  await capture('browser-bug04-future.png');
+  console.log('PASS BUG-04 past Missed/future Planned and matching badge/class in Overview, Calendar and detail');
+  async function setSessionStatus(id,status) {
+    const sel=await showSession(id);
+    await click(sel);
+    await click('[data-ss-set="'+status+'"]');
+    await wait(async()=> (await recoveryState()).schedule.study_sessions.find(s=>s.id===id).status===status,'manual '+status);
+  }
+  await setSessionStatus(missedId,'Completed');
+  await wait(()=>has(overviewBadge(missedId,'pill-online')),'Completed overview refresh');
+  await checkViews(missedId,'ev-completed','pill-online','Hoàn thành');
+  await setSessionStatus(missedId,'Planned');
+  await wait(()=>has(overviewBadge(missedId,'pill-primary')),'Planned overview refresh');
+  await setSessionStatus(futureId,'Missed'); // explicit user override remains allowed
+  await wait(()=>has(overviewBadge(futureId,'pill-offline')),'future manual Missed overview refresh');
+  await cdp('Page.reload');
+  await wait(()=>has(overviewBadge(missedId,'pill-primary')),'past manual Planned after F5');
+  await wait(()=>has(overviewBadge(futureId,'pill-offline')),'future manual Missed after F5');
+  await checkViews(missedId,'ev-study','pill-primary','Đang chờ');
+  await checkViews(futureId,'ev-missed','pill-offline','Đã bỏ lỡ');
+  console.log('PASS BUG-04 manual Completed/Planned/Missed persisted across F5; no automatic status overwrite');
+  await click('[data-tab="overview"]');
+  await click('#btn-reseed-demo');
+  await wait(async()=>{const st=await recoveryState(); return sessionOf(st,missedId)?.status==='Missed' && sessionOf(st,futureId)?.status==='Planned' && await has(overviewBadge(missedId,'pill-offline'));},'explicit demo restore');
+  const restored=await verifyRecoverySeed();
+  await click('[data-tab="recovery"]');
+  await value('#sel-missed-session',missedId);
+  await click('#btn-recovery-preview');
+  const proposal=await wait(async()=> (await recoveryState()).pending_proposal,'Adaptive Recovery preview');
+  assert.equal(proposal.proposal.status,'Scheduled');
+  assert.equal(proposal.validation.valid,true);
+  assert.equal(proposal.missed_minutes,90);
+  assert.equal(proposal.recovered_minutes,90);
+  assert.deepEqual((await recoveryState()).schedule,restored.schedule,'Preview modified confirmed schedule');
+  await wait(async()=>await ev("!document.getElementById('btn-commit-recovery').disabled"),'recovery commit enabled');
+  await capture('browser-bug04-recovery-preview.png');
+  await click('#btn-commit-recovery');
+  await wait(async()=> (await recoveryState()).schedule.study_sessions.some(x=>x.recovered_from_session_id===missedId),'recovery committed');
+  await cdp('Page.reload');
+  await wait(()=>has(overviewBadge(missedId,'pill-offline')),'recovery reloaded');
+  const saved=await recoveryState();
+  const recovered=saved.schedule.study_sessions.filter(x=>x.recovered_from_session_id===missedId);
+  assert.equal(recovered.reduce((m,x)=>m+x.end_utc_seconds-x.start_utc_seconds,0),90*60);
+  for(const old of restored.schedule.study_sessions) assert.deepEqual(sessionOf(saved,old.id),old);
+  assert.equal(saved.pending_proposal,null);
+  console.log('PASS BUG-04 explicit restore and Adaptive Recovery preview/commit/F5, 90 minutes recovered, original sessions preserved');
   assert.deepEqual(errors,[]);
   console.log('PASS browser console: no runtime exception or console.error');
 } catch(e) {

@@ -1,0 +1,13 @@
+-- The CXX compiler identification is GNU 15.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/msys64/ucrt64/bin/c++.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Performing Test HAS_STD_EXPECTED
+-- Performing Test HAS_STD_EXPECTED - Success
+-- Found CURL: C:/msys64/ucrt64/lib/cmake/CURL/CURLConfig.cmake (found version "8.15.0")
+-- Found Python3: C:/msys64/ucrt64/bin/python3.12.exe (found version "3.12.11") found components: Interpreter
+-- Configuring done (7.5s)
+-- Generating done (0.6s)
+-- Build files have been written to: D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/release
