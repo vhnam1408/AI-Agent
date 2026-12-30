@@ -1,0 +1,14 @@
+{
+  "db": "ui/runtime_data/demo_scheduling.db",
+  "table": "memories",
+  "count": 1,
+  "rows": [
+    {
+      "memory_id": "study_optimal_time",
+      "content": "Người dùng học hiệu quả nhất từ 18:00 đến 22:00.",
+      "source_type": "user_preference",
+      "source_id": "",
+      "created_at_utc": "2026-12-30T14:07:44Z"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "error_classification": "none",
+  "final_answer": "Da tao phuong an phuc hoi 90 phut cho phien bo lo S_CODE_MISSED cua T_CODE sau khi T_UML (phien khoa S_UML_LOCKED) ket thuc, giu nguyen F_CLASS va F_LAB, da kiem tra hop le va cho ban xac nhan.",
+  "model": "fake-offline",
+  "steps": [
+    {
+      "action": {
+        "args": "{\"missed_session_id\":\"S_CODE_MISSED\",\"operation\":\"recovery_preview\"}",
+        "tool": "schedule_solver",
+        "type": "tool_call"
+      },
+      "error_message": "",
+      "latency_ms": 0,
+      "loop_warning": false,
+      "step_id": 1,
+      "terminal_status": null,
+      "thought": "Decision summary: invoke tool 'schedule_solver' at step 1",
+      "tokens_used": null,
+      "tool_result": "{\"committed\":false,\"display_timezone\":\"UTC+07:00\",\"error\":null,\"operation\":\"recovery_preview\",\"planning_window\":{\"end_utc_seconds\":1797242400,\"start_utc_seconds\":1797217200},\"preview_only\":true,\"proposed_schedule\":{\"fixed_events\":[{\"end_utc_seconds\":1797228000,\"id\":\"F_CLASS\",\"start_utc_seconds\":1797222600,\"title\":\"Lich hoc He dieu hanh\"},{\"end_utc_seconds\":1797235200,\"id\":\"F_LAB\",\"start_utc_seconds\":1797231600,\"title\":\"Thuc hanh Mang may tinh\"}],\"study_sessions\":[{\"end_utc_seconds\":1797220800,\"id\":\"S_UML_LOCKED\",\"is_locked\":true,\"start_utc_seconds\":1797217200,\"status\":\"Planned\",\"task_id\":\"T_UML\"},{\"end_utc_seconds\":1797217200,\"id\":\"S_CODE_MISSED\",\"is_locked\":false,\"start_utc_seconds\":1797211800,\"status\":\"Missed\",\"task_id\":\"T_CODE\"},{\"end_utc_seconds\":1797222600,\"id\":\"session-T_CODE-1\",\"is_locked\":false,\"start_utc_seconds\":1797220800,\"status\":\"Planned\",\"task_id\":\"T_CODE\"},{\"end_utc_seconds\":1797231600,\"id\":\"session-T_CODE-2\",\"is_locked\":false,\"start_utc_seconds\":1797228000,\"status\":\"Planned\",\"task_id\":\"T_CODE\"}]},\"reasons\":[\"Recovery preview for Missed session S_CODE_MISSED; confirmation is required before commit\",\"Task T_CODE: recovered 90 minutes; retained Planned 0 minutes\"],\"requires_confirmation\":true,\"schema_version\":1,\"status\":\"Scheduled\",\"tasks\":[{\"official_deadline_utc_seconds\":1797220800,\"remaining_minutes\":60,\"task_id\":\"T_UML\"},{\"official_deadline_utc_seconds\":1797238800,\"remaining_minutes\":90,\"task_id\":\"T_CODE\"}],\"time_format\":\"unix_seconds_utc\",\"unscheduled_tasks\":[]}",
+      "tool_success": true
+    },
+    {
+      "action": {
+        "args": "{}",
+        "tool": "conflict_checker",
+        "type": "tool_call"
+      },
+      "error_message": "",
+      "latency_ms": 0,
+      "loop_warning": false,
+      "step_id": 2,
+      "terminal_status": null,
+      "thought": "Decision summary: invoke tool 'conflict_checker' at step 2",
+      "tokens_used": null,
+      "tool_result": "No schedule conflicts found. Burnout score: 12/100",
+      "tool_success": true
+    },
+    {
+      "action": {
+        "args": "Da tao phuong an phuc hoi 90 phut cho phien bo lo S_CODE_MISSED cua T_CODE sau khi T_UML (phien khoa S_UML_LOCKED) ket thuc, giu nguyen F_CLASS va F_LAB, da kiem tra hop le va cho ban xac nhan.",
+        "tool": "",
+        "type": "final_answer"
+      },
+      "error_message": "",
+      "latency_ms": 0,
+      "loop_warning": false,
+      "step_id": 3,
+      "terminal_status": "completed",
+      "thought": "Decision summary: return final answer at step 3",
+      "tokens_used": null,
+      "tool_result": "",
+      "tool_success": false
+    }
+  ],
+  "stop_reason": "completed",
+  "success": true,
+  "task_id": "BM-H01",
+  "total_time_ms": 2,
+  "total_tokens": null
+}
