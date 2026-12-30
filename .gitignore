@@ -56,6 +56,7 @@ output/
 /docs/evidence/*
 !/docs/evidence/t05/
 !/docs/evidence/t09/
+!/docs/evidence/t11-v2/
 !/docs/evidence/demo-20-12/
 !/docs/evidence/final-24-12/
 /docs/*.log

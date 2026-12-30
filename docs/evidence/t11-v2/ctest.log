@@ -1,0 +1,18 @@
+Internal ctest changing into directory: D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/build/release
+Test project D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/build/release
+    Start  5: scheduler
+1/6 Test  #5: scheduler ........................   Passed    0.12 sec
+    Start  6: constraint_validator
+2/6 Test  #6: constraint_validator .............   Passed    0.08 sec
+    Start  7: recovery
+3/6 Test  #7: recovery .........................   Passed    0.12 sec
+    Start 16: sqlite_task_repository
+4/6 Test #16: sqlite_task_repository ...........   Passed    0.48 sec
+    Start 27: api_sqlite
+5/6 Test #27: api_sqlite .......................   Passed    2.49 sec
+    Start 28: t11_calendar_api
+6/6 Test #28: t11_calendar_api .................   Passed    3.83 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   7.28 sec

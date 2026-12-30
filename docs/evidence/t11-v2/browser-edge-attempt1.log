@@ -1,0 +1,13 @@
+Error: CDP timeout: Page.navigate
+    at Timeout._onTimeout (file:///D:/Visual%20studio%20code%20sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/t11_calendar_browser_test.mjs:91:60)
+    at listOnTimeout (node:internal/timers:605:17)
+    at process.processTimers (node:internal/timers:541:7)
+Server: EDUSCHEDULE_URL=http://127.0.0.1:18767
+EduSchedule-Agent Web UI running on http://127.0.0.1:18767 (C++: D:\Visual studio code sources\HCMUS\OOP_Project_AI\AI-Agent\build\t11-v2-work\source-w01\build\release\ai_agent.exe)
+
+Chromium: rc\app_container_base.cc:59] CreateAppContainerProfile failed for AppContainer profile 201922 with HRESULT 0x80070057 (The parameter is incorrect. (0x57))
+[3096:24188:1230/123230.569:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+[3096:24188:1230/123230.584:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+[3096:24188:1230/123230.584:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+[3096:24188:1230/123230.584:ERROR:chrome\browser\task_manager\providers\fallback_task_provider.cc:126] Every renderer should have at least one task provided by a primary task provider. If a "Renderer" fallback task is shown, it is a bug. If you have repro steps, please file a new bug and tag it as a dependency of crbug.com/40528867.
+

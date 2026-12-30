@@ -1,0 +1,18 @@
+Internal ctest changing into directory: D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/build/release
+Test project D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/build/release
+    Start  1: agent_contract
+1/6 Test  #1: agent_contract ...................   Passed    0.15 sec
+    Start  3: agent_foundation
+2/6 Test  #3: agent_foundation .................   Passed    0.11 sec
+    Start  4: task025_unit
+3/6 Test  #4: task025_unit .....................   Passed    0.19 sec
+    Start 26: ollama_client
+4/6 Test #26: ollama_client ....................   Passed    0.12 sec
+    Start 32: task025_http
+5/6 Test #32: task025_http .....................   Passed    1.42 sec
+    Start 33: ollama_http
+6/6 Test #33: ollama_http ......................   Passed    3.99 sec
+
+100% tests passed, 0 tests failed out of 6
+
+Total Test time (real) =   6.00 sec

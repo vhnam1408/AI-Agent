@@ -9,6 +9,8 @@
   const HOUR_START = 6;
   const HOUR_END = 22;
   const PX_PER_HOUR = 52;
+  const DEADLINE_MARKER_HEIGHT = 22;
+  const WINDOW_ORDER_ERROR = 'Giờ kết thúc phải lớn hơn giờ bắt đầu.';
 
   const TOOL_LABELS = {
     calculator: 'Tính toán',
@@ -107,6 +109,9 @@
     }
     if (code === 'DUPLICATE') return 'Nhiệm vụ này đã tồn tại trong danh sách.';
     if (code === 'CYCLE') return 'Thứ tự yêu cầu trước giữa các nhiệm vụ bị lặp vòng. Vui lòng điều chỉnh lại.';
+    if (msg === WINDOW_ORDER_ERROR) return WINDOW_ORDER_ERROR;
+    if (code === 'SESSION_NOT_PLANNED') return 'Chỉ có thể di chuyển buổi học đang chờ.';
+    if (code === 'DURATION_CHANGED') return 'Di chuyển buổi học phải giữ nguyên thời lượng.';
     if (code === 'LOCKED') return 'Buổi học này đã khóa nên không thể di chuyển.';
     if (code === 'CONFIRMATION_REQUIRED') return 'Vui lòng xác nhận trước khi lưu lịch.';
     if (code === 'VALIDATION_FAILED') {
@@ -410,12 +415,24 @@
   }
 
   // ==================== STATE LOAD & RENDER ====================
+  function syncStudyWindowInputs(w = {}) {
+    for (const [startId, endId, maxId] of [
+      ['inp-win-start', 'inp-win-end', 'inp-max-daily'],
+      ['wi-win-start', 'wi-win-end', 'wi-max-daily'],
+    ]) {
+      document.getElementById(startId).value = minsToTimeInput(w.start_minutes ?? 480);
+      document.getElementById(endId).value = minsToTimeInput(w.end_minutes ?? 1320);
+      document.getElementById(maxId).value = w.max_daily_study_minutes ?? '';
+    }
+  }
+
   async function loadState(silent = false) {
     const res = await apiGet('/api/state');
     if (!res.ok) {
       toast(friendlyError(res.error, res.error_code), 'error');
       return;
     }
+    const datasetChanged = state.data?.dataset !== res.dataset;
     state.data = res;
     if (!state.miniMonth) {
       const [y, m] = state.calAnchorDate.split('-').map(Number);
@@ -428,12 +445,7 @@
     renderCalendar();
     renderRecoveryTab();
     renderAdvancedDrawer();
-    if (!silent) {
-      const w = res.study_window || {};
-      document.getElementById('inp-win-start').value = minsToTimeInput(w.start_minutes ?? 480);
-      document.getElementById('inp-win-end').value = minsToTimeInput(w.end_minutes ?? 1320);
-      document.getElementById('inp-max-daily').value = w.max_daily_study_minutes ?? '';
-    }
+    if (!silent || datasetChanged) syncStudyWindowInputs(res.study_window);
   }
 
   function renderHeader() {
@@ -876,7 +888,7 @@
           events.push({
             kind: 'deadline', css: 'ev-deadline', id: `DL-${t.id}`,
             title: `Hạn nộp: ${t.title}`,
-            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds + 1800, raw: t, draggable: false,
+            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds, raw: t, draggable: false,
           });
         }
       }
@@ -957,7 +969,7 @@
         });
         html += `<div class="month-cell ${ds === today ? 'today' : ''}" data-day-cell="${ds}">
           <div style="font-size:12px;font-weight:600;margin-bottom:4px">${ds.slice(8)}/${ds.slice(5, 7)}</div>
-          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}">${fmtTimeVN(ev.start)} ${esc(ev.title)}</span>`).join('')}
+          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}">${fmtTimeVN(ev.start)} ${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</span>`).join('')}
           ${dayEvs.length > 4 ? `<div class="muted small">+${dayEvs.length - 4} khác</div>` : ''}
         </div>`;
       }
@@ -1000,8 +1012,34 @@
         ? `<div class="now-line" style="top:${((nowParts.hh - HOUR_START) + nowParts.mm / 60) * PX_PER_HOUR}px"></div>`
         : '';
 
+      // Deadlines are instants. Keep their markers inside the grid and separate
+      // nearby markers (including 22:00 and 23:59 on the same date).
+      const gridHeight = (HOUR_END - HOUR_START) * PX_PER_HOUR;
+      const deadlines = dayEvs.filter(ev => ev.kind === 'deadline').sort((a, b) => a.start - b.start);
+      const deadlineTops = new Map();
+      const spacing = Math.min(DEADLINE_MARKER_HEIGHT + 2,
+        (gridHeight - DEADLINE_MARKER_HEIGHT) / Math.max(1, deadlines.length - 1));
+      let previousTop = -spacing;
+      deadlines.forEach((ev, i) => {
+        const p = vnParts(ev.start);
+        const desired = (p.hh + p.mm / 60 - HOUR_START) * PX_PER_HOUR;
+        const latest = gridHeight - DEADLINE_MARKER_HEIGHT - (deadlines.length - i - 1) * spacing;
+        const top = Math.max(0, Math.min(latest, Math.max(previousTop + spacing, desired)));
+        deadlineTops.set(ev.id, top);
+        previousTop = top;
+      });
       const blocks = dayEvs.map(ev => {
         const ps = vnParts(ev.start);
+        if (ev.kind === 'deadline') {
+          const hour = ps.hh + ps.mm / 60;
+          const top = deadlineTops.get(ev.id);
+          const edge = hour < HOUR_START ? '↑ ' : hour > HOUR_END ? '↓ ' : '';
+          return `<div class="cal-event ev-deadline" style="top:${top}px;height:${DEADLINE_MARKER_HEIGHT}px"
+            data-ev-id="${esc(ev.id)}" data-ev-kind="deadline" draggable="false"
+            title="${esc(ev.title)} (${fmtTimeVN(ev.start)})">
+            <div class="cal-event-title">${edge}${fmtTimeVN(ev.start)} · ${esc(ev.title)}</div>
+          </div>`;
+        }
         const pe = vnParts(ev.end);
         const startH = Math.max(HOUR_START, ps.hh + ps.mm / 60);
         const endH = Math.min(HOUR_END, Math.max(startH + 0.4, pe.hh + pe.mm / 60));
@@ -1012,7 +1050,7 @@
                data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}"
                draggable="${ev.draggable ? 'true' : 'false'}"
                title="${esc(ev.title)} (${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)})">
-            <div class="cal-event-title">${esc(ev.title)}</div>
+            <div class="cal-event-title">${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</div>
             <div class="cal-event-time">${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)}</div>
           </div>
         `;
@@ -1409,10 +1447,12 @@
     document.querySelectorAll('.dataset-btn').forEach(btn => {
       btn.onclick = async () => {
         state.recoveryPreview = null;
+        state.draggingSession = null;
         const res = await apiPost('/api/dataset', { dataset: btn.dataset.dataset, reseed: false });
         if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
         state.data = res;
-        renderHeader(); renderOverview(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
+        syncStudyWindowInputs(res.study_window);
+        renderHeader(); renderOverview(); renderChat(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
         toast(`Đang dùng bộ dữ liệu: ${btn.textContent}`, 'success');
       };
     });
@@ -1423,7 +1463,10 @@
       const res = await apiPost('/api/dataset', { dataset: ds, reseed: true });
       if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
       state.data = res;
-      renderOverview(); renderTasks(); renderCalendar(); renderRecoveryTab();
+      state.draggingSession = null;
+      state.recoveryPreview = null;
+      syncStudyWindowInputs(res.study_window);
+      renderHeader(); renderOverview(); renderChat(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
       toast('Đã khôi phục dữ liệu mẫu.', 'success');
     };
 
@@ -1819,7 +1862,7 @@
         return toast('Vui lòng nhập khung giờ học hợp lệ dạng 24h HH:MM (ví dụ 08:00 và 22:00).', 'error');
       }
       if (e <= s) {
-        return toast('Giờ kết thúc phải lớn hơn giờ bắt đầu.', 'error');
+        return toast(WINDOW_ORDER_ERROR, 'error');
       }
       const win = readStudyWindowFromSidebar();
       const days = Number(document.getElementById('inp-plan-days').value || 14);
@@ -1876,10 +1919,19 @@
       const el = ev.target.closest('.cal-event[draggable="true"]');
       if (!el) return;
       const ss = (state.data?.schedule?.study_sessions || []).find(x => x.id === el.dataset.evId);
-      if (!ss) return;
-      state.draggingSession = ss;
+      if (!ss || ss.is_locked || ss.status !== 'Planned') {
+        ev.preventDefault();
+        return;
+      }
+      state.draggingSession = {
+        session: ss,
+        dataset: state.data.dataset,
+        offsetY: ev.clientY - el.getBoundingClientRect().top,
+      };
+      ev.dataTransfer.effectAllowed = 'move';
       ev.dataTransfer.setData('text/plain', ss.id);
     });
+    calVp.addEventListener('dragend', () => { state.draggingSession = null; });
     calVp.addEventListener('dragover', (ev) => {
       if (state.draggingSession && ev.target.closest('[data-day-col]')) ev.preventDefault();
     });
@@ -1887,11 +1939,13 @@
       const col = ev.target.closest('[data-day-col]');
       if (!col || !state.draggingSession) return;
       ev.preventDefault();
-      const ss = state.draggingSession;
+      const drag = state.draggingSession;
       state.draggingSession = null;
+      if (drag.dataset !== state.data?.dataset) return;
+      const ss = drag.session;
       const durationSec = ss.end_utc_seconds - ss.start_utc_seconds;
       const rect = col.getBoundingClientRect();
-      const relY = Math.max(0, ev.clientY - rect.top);
+      const relY = Math.max(0, ev.clientY - rect.top - drag.offsetY);
       const minsFromStart = Math.round(((relY / PX_PER_HOUR) * 60) / 30) * 30;
       const startMins = HOUR_START * 60 + minsFromStart;
       const newStart = vnDateToUtcSec(col.dataset.dayCol, minsToTimeInput(startMins));
@@ -1967,8 +2021,8 @@
         return;
       }
       if (wiEnd <= wiStart) {
-        toast('Giờ rảnh kết thúc phải lớn hơn giờ rảnh bắt đầu.', 'error');
-        box.innerHTML = '<div class="status-box" style="color:var(--red)">Khung giờ không hợp lệ: Giờ rảnh kết thúc phải lớn hơn giờ rảnh bắt đầu.</div>';
+        toast(WINDOW_ORDER_ERROR, 'error');
+        box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(WINDOW_ORDER_ERROR)}</div>`;
         return;
       }
       const win = {

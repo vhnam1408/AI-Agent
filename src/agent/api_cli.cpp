@@ -256,6 +256,9 @@ DailyStudyWindow jsonToWindow(const Json& j, const DailyStudyWindow& fallback) {
             w.maxDailyStudyMinutes = minutes{j["max_daily_study_minutes"].get<int>()};
         }
     }
+    if (w.end <= w.start) {
+        throw std::invalid_argument("Giờ kết thúc phải lớn hơn giờ bắt đầu.");
+    }
     if (!w.isValid()) {
         throw std::invalid_argument("Khung gio hoc hoac max_daily_study_minutes khong hop le.");
     }
@@ -755,6 +758,12 @@ int run_api_application(int argc, char* argv[]) {
                 if (ss.id == sid) {
                     found = true;
                     wasLocked = ss.isLocked;
+                    if (!wasLocked && ss.status != SessionStatus::Planned) {
+                        return emit({{"ok", false}, {"error_code", "SESSION_NOT_PLANNED"}, {"error", "Only planned sessions can be moved."}}, 0);
+                    }
+                    if (!wasLocked && newSlot.end - newSlot.start != ss.time.end - ss.time.start) {
+                        return emit({{"ok", false}, {"error_code", "DURATION_CHANGED"}, {"error", "Moving a session must preserve its duration."}}, 0);
+                    }
                     ss.time = newSlot;
                     break;
                 }

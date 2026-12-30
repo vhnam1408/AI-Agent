@@ -485,6 +485,8 @@ if(BUILD_TESTING)
         if(SQLite3_FOUND)
             add_test(NAME api_sqlite COMMAND ${Python3_EXECUTABLE} -B
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/api_sqlite_test.py" $<TARGET_FILE:ai_agent>)
+            add_test(NAME t11_calendar_api COMMAND ${Python3_EXECUTABLE} -B
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/t11_calendar_api_test.py" $<TARGET_FILE:ai_agent>)
         endif()
         if(TARGET r19_fixture)
             add_test(NAME r19_cli COMMAND ${Python3_EXECUTABLE}

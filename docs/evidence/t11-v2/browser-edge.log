@@ -1,0 +1,7 @@
+PASS real browser deadline bounds (05:00, 22:00, 23:59), distinct markers, original detail
+PASS browser drag event sequence: new day/time, duration, overlap rejection
+PASS browser lock/unlock, move again, Completed/Missed/Planned
+PASS reload preserves session
+PASS browser dataset switching: 90 -> 180 -> 240 -> 90
+PASS browser reversed/equal window in schedule and What-if, no saved change
+PASS browser console: no runtime exception or console.error

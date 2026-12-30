@@ -1,0 +1,3 @@
+127.0.0.1 - - [30/Dec/2026 12:32:25] "POST /api/show HTTP/1.1" 200 -
+127.0.0.1 - - [30/Dec/2026 12:32:26] "POST /api/chat HTTP/1.1" 200 -
+PASS image upload, path validation, C++ user image and answer

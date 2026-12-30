@@ -1,0 +1,22 @@
+[1/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/scheduler_test.cpp" for CXX dependencies
+[2/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/constraint_validator_test.cpp" for CXX dependencies
+[3/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/recovery_test.cpp" for CXX dependencies
+[4/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/models/Task.cpp" for CXX dependencies
+[5/22] Generating CXX dyndep file CMakeFiles/scheduler_test.dir/CXX.dd
+[6/22] Generating CXX dyndep file CMakeFiles/constraint_validator_test.dir/CXX.dd
+[7/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/models/sqlite_task_repository.cpp" for CXX dependencies
+[8/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/tools/memory_tool.cpp" for CXX dependencies
+[9/22] Generating CXX dyndep file CMakeFiles/recovery_test.dir/CXX.dd
+[10/22] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/sqlite_task_repository_test.cpp" for CXX dependencies
+[11/22] Generating CXX dyndep file CMakeFiles/sqlite_task_repository_test.dir/CXX.dd
+[12/22] Building CXX object CMakeFiles/recovery_test.dir/tests/recovery_test.cpp.obj
+[13/22] Building CXX object CMakeFiles/scheduler_test.dir/tests/scheduler_test.cpp.obj
+[14/22] Building CXX object CMakeFiles/constraint_validator_test.dir/tests/constraint_validator_test.cpp.obj
+[15/22] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/models/Task.cpp.obj
+[16/22] Linking CXX executable scheduler_test.exe
+[17/22] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/tests/sqlite_task_repository_test.cpp.obj
+[18/22] Linking CXX executable constraint_validator_test.exe
+[19/22] Linking CXX executable recovery_test.exe
+[20/22] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/models/sqlite_task_repository.cpp.obj
+[21/22] Building CXX object CMakeFiles/sqlite_task_repository_test.dir/src/tools/memory_tool.cpp.obj
+[22/22] Linking CXX executable sqlite_task_repository_test.exe

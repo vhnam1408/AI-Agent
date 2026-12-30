@@ -1,0 +1,4 @@
+Acceptance fixture: 2026-12-31T00:00:00+07:00 StudySession 09:00-10:00; deadlines 05:00, 22:00, 23:59; primary limit 90
+Drop target: 2027-01-01 09:30-10:30 then test conflict 10:30-11:30
+demo_scheduling limit 180
+demo_recovery limit 240
