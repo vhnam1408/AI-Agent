@@ -1,0 +1,208 @@
+==============================================================================
+EduSchedule-Agent - Final Quality Gate Regression Log
+==============================================================================
+Timestamp : 2026-12-30 22:06:34 +07:00
+Branch    : integrate/demo-anh (merged with origin/main)
+Commit    : 4e550ecd3ff8a33a7841165eb55302b6f17f48e2
+Host OS   : Windows (MSYS2 UCRT64)
+Compiler  : g++.exe (Rev8, Built by MSYS2 project) 15.2.0
+CMake     : 4.1.0 | Ninja: 1.13.1 | CTest: 4.1.0
+
+------------------------------------------------------------------------------
+1. Windows Release Build & CTest (CMAKE_BUILD_TYPE=Release, BUILD_TESTING=ON)
+------------------------------------------------------------------------------
+Configure : cmake -S . -B build/release -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON  [EXIT 0]
+Build     : cmake --build build/release  [EXIT 0]
+CTest     : ctest --test-dir build/release --output-on-failure  [EXIT 0]
+
+Test project D:/hcmus/OOP/AI-Agent-git/build/release
+      Start  1: agent_contract
+ 1/37 Test  #1: agent_contract ...........................   Passed    0.12 sec
+      Start  2: calculator_tool
+ 2/37 Test  #2: calculator_tool ..........................   Passed    0.28 sec
+      Start  3: agent_foundation
+ 3/37 Test  #3: agent_foundation .........................   Passed    0.13 sec
+      Start  4: task025_unit
+ 4/37 Test  #4: task025_unit .............................   Passed    0.15 sec
+      Start  5: scheduler
+ 5/37 Test  #5: scheduler ................................   Passed    0.09 sec
+      Start  6: constraint_validator
+ 6/37 Test  #6: constraint_validator .....................   Passed    0.08 sec
+      Start  7: recovery
+ 7/37 Test  #7: recovery .................................   Passed    0.09 sec
+      Start  8: core03_demo
+ 8/37 Test  #8: core03_demo ..............................   Passed    0.14 sec
+      Start  9: core03_agent_integration
+ 9/37 Test  #9: core03_agent_integration .................   Passed    0.37 sec
+      Start 10: schedule_solver_tool
+10/37 Test #10: schedule_solver_tool .....................   Passed    0.13 sec
+      Start 11: conflict_checker_tool
+11/37 Test #11: conflict_checker_tool ....................   Passed    0.11 sec
+      Start 12: trajectory_ics
+12/37 Test #12: trajectory_ics ...........................   Passed    0.28 sec
+      Start 13: harness_contract
+13/37 Test #13: harness_contract .........................   Passed    1.12 sec
+      Start 14: run_eval_offline
+14/37 Test #14: run_eval_offline .........................   Passed    2.91 sec
+      Start 15: memory_tool
+15/37 Test #15: memory_tool ..............................   Passed    0.87 sec
+      Start 16: sqlite_task_repository
+16/37 Test #16: sqlite_task_repository ...................   Passed    0.88 sec
+      Start 17: r11_sqlite_ics_trajectory
+17/37 Test #17: r11_sqlite_ics_trajectory ................   Passed    0.79 sec
+      Start 18: web_search_tool
+18/37 Test #18: web_search_tool ..........................   Passed   14.76 sec
+      Start 19: ics_exporter_tool
+19/37 Test #19: ics_exporter_tool ........................   Passed    0.27 sec
+      Start 20: task18_exec_dag
+20/37 Test #20: task18_exec_dag ..........................   Passed    0.24 sec
+      Start 21: task22_decomposer_bootstrapper
+21/37 Test #21: task22_decomposer_bootstrapper ...........   Passed    0.16 sec
+      Start 22: task26_tool_registry_repository
+22/37 Test #22: task26_tool_registry_repository ..........   Passed    0.29 sec
+      Start 23: task30_file_repo_scheduler_integration
+23/37 Test #23: task30_file_repo_scheduler_integration ...   Passed    0.20 sec
+      Start 24: core02_skill_loader_registry
+24/37 Test #24: core02_skill_loader_registry .............   Passed    0.42 sec
+      Start 25: r14_easy_benchmarks_and_tools
+25/37 Test #25: r14_easy_benchmarks_and_tools ............   Passed    2.98 sec
+      Start 26: ollama_client
+26/37 Test #26: ollama_client ............................   Passed    0.34 sec
+      Start 27: api_sqlite
+27/37 Test #27: api_sqlite ...............................   Passed    1.36 sec
+      Start 28: t11_calendar_api
+28/37 Test #28: t11_calendar_api .........................   Passed   13.10 sec
+      Start 29: r19_cli
+29/37 Test #29: r19_cli ..................................   Passed    9.81 sec
+      Start 30: r05_cli
+30/37 Test #30: r05_cli ..................................   Passed   12.67 sec
+      Start 31: r06_cli_skill_paths
+31/37 Test #31: r06_cli_skill_paths ......................   Passed    2.29 sec
+      Start 32: task025_http
+32/37 Test #32: task025_http .............................   Passed    3.63 sec
+      Start 33: ollama_http
+33/37 Test #33: ollama_http ..............................   Passed    8.46 sec
+      Start 34: run_eval_cli
+34/37 Test #34: run_eval_cli .............................   Passed   20.08 sec
+      Start 35: task13_parser
+35/37 Test #35: task13_parser ............................   Passed    0.35 sec
+      Start 36: task13_client_transport
+36/37 Test #36: task13_client_transport ..................   Passed    4.14 sec
+      Start 37: r06_deterministic
+37/37 Test #37: r06_deterministic ........................   Passed    0.69 sec
+
+100% tests passed, 0 tests failed out of 37
+
+Total Test time (real) = 104.93 sec
+
+------------------------------------------------------------------------------
+2. Windows Debug Build (-Wall -Wextra) & CTest
+------------------------------------------------------------------------------
+Configure : cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON "-DCMAKE_CXX_FLAGS=-Wall -Wextra"  [EXIT 0]
+Build     : cmake --build build/debug  [EXIT 0]
+CTest     : ctest --test-dir build/debug --output-on-failure  [EXIT 0]
+
+Compiler warning summary (unique lines from -Wall -Wextra):
+  - Project src/ warnings       : 0
+  - Vendored header warnings    : 1 (include/nlohmann/json.hpp, -Wdeprecated-declarations)
+  - Test fixture warnings       : 18 (tests/harness_contract_test.cpp, -Wmissing-field-initializers)
+  - Total unique warnings       : 19
+
+Test project D:/hcmus/OOP/AI-Agent-git/build/debug
+      Start  1: agent_contract
+ 1/37 Test  #1: agent_contract ...........................   Passed    0.50 sec
+      Start  2: calculator_tool
+ 2/37 Test  #2: calculator_tool ..........................   Passed    0.22 sec
+      Start  3: agent_foundation
+ 3/37 Test  #3: agent_foundation .........................   Passed    0.54 sec
+      Start  4: task025_unit
+ 4/37 Test  #4: task025_unit .............................   Passed    0.49 sec
+      Start  5: scheduler
+ 5/37 Test  #5: scheduler ................................   Passed    0.41 sec
+      Start  6: constraint_validator
+ 6/37 Test  #6: constraint_validator .....................   Passed    0.13 sec
+      Start  7: recovery
+ 7/37 Test  #7: recovery .................................   Passed    0.21 sec
+      Start  8: core03_demo
+ 8/37 Test  #8: core03_demo ..............................   Passed    0.49 sec
+      Start  9: core03_agent_integration
+ 9/37 Test  #9: core03_agent_integration .................   Passed    0.55 sec
+      Start 10: schedule_solver_tool
+10/37 Test #10: schedule_solver_tool .....................   Passed    0.51 sec
+      Start 11: conflict_checker_tool
+11/37 Test #11: conflict_checker_tool ....................   Passed    0.26 sec
+      Start 12: trajectory_ics
+12/37 Test #12: trajectory_ics ...........................   Passed    0.27 sec
+      Start 13: harness_contract
+13/37 Test #13: harness_contract .........................   Passed    1.87 sec
+      Start 14: run_eval_offline
+14/37 Test #14: run_eval_offline .........................   Passed    2.29 sec
+      Start 15: memory_tool
+15/37 Test #15: memory_tool ..............................   Passed    0.34 sec
+      Start 16: sqlite_task_repository
+16/37 Test #16: sqlite_task_repository ...................   Passed    0.57 sec
+      Start 17: r11_sqlite_ics_trajectory
+17/37 Test #17: r11_sqlite_ics_trajectory ................   Passed    1.77 sec
+      Start 18: web_search_tool
+18/37 Test #18: web_search_tool ..........................   Passed   15.09 sec
+      Start 19: ics_exporter_tool
+19/37 Test #19: ics_exporter_tool ........................   Passed    1.27 sec
+      Start 20: task18_exec_dag
+20/37 Test #20: task18_exec_dag ..........................   Passed    0.65 sec
+      Start 21: task22_decomposer_bootstrapper
+21/37 Test #21: task22_decomposer_bootstrapper ...........   Passed    0.32 sec
+      Start 22: task26_tool_registry_repository
+22/37 Test #22: task26_tool_registry_repository ..........   Passed    0.42 sec
+      Start 23: task30_file_repo_scheduler_integration
+23/37 Test #23: task30_file_repo_scheduler_integration ...   Passed    0.54 sec
+      Start 24: core02_skill_loader_registry
+24/37 Test #24: core02_skill_loader_registry .............   Passed    1.79 sec
+      Start 25: r14_easy_benchmarks_and_tools
+25/37 Test #25: r14_easy_benchmarks_and_tools ............   Passed    4.10 sec
+      Start 26: ollama_client
+26/37 Test #26: ollama_client ............................   Passed    0.76 sec
+      Start 27: api_sqlite
+27/37 Test #27: api_sqlite ...............................   Passed    1.86 sec
+      Start 28: t11_calendar_api
+28/37 Test #28: t11_calendar_api .........................   Passed    5.74 sec
+      Start 29: r19_cli
+29/37 Test #29: r19_cli ..................................   Passed    4.04 sec
+      Start 30: r05_cli
+30/37 Test #30: r05_cli ..................................   Passed    3.32 sec
+      Start 31: r06_cli_skill_paths
+31/37 Test #31: r06_cli_skill_paths ......................   Passed    0.94 sec
+      Start 32: task025_http
+32/37 Test #32: task025_http .............................   Passed    1.08 sec
+      Start 33: ollama_http
+33/37 Test #33: ollama_http ..............................   Passed    3.70 sec
+      Start 34: run_eval_cli
+34/37 Test #34: run_eval_cli .............................   Passed    8.42 sec
+      Start 35: task13_parser
+35/37 Test #35: task13_parser ............................   Passed    0.92 sec
+      Start 36: task13_client_transport
+36/37 Test #36: task13_client_transport ..................   Passed    1.69 sec
+      Start 37: r06_deterministic
+37/37 Test #37: r06_deterministic ........................   Passed    0.92 sec
+
+100% tests passed, 0 tests failed out of 37
+
+Total Test time (real) =  69.09 sec
+
+------------------------------------------------------------------------------
+3. WSL Linux Sanitizer (ASan + UBSan + LSan)
+------------------------------------------------------------------------------
+Status: SKIPPED per user request (no WSL Linux distribution installed on this host).
+
+------------------------------------------------------------------------------
+4. Whitespace Check & Repository Hygiene Audit
+------------------------------------------------------------------------------
+git diff --check              : EXIT 0 (0 issues)
+Tracked .env/.db/.sqlite/.key : 0 forbidden files
+Secret pattern scan (git grep): 0 leaked secrets (3 benign lines below):
+  [benign] .env.example:21:EDUSCHEDULE_API_PASSWORD=
+  [benign] tests/r19/cli_test.py:267:            env = dict(os.environ, EDUSCHEDULE_API_BASE_URL=url, EDUSCHEDULE_API_PASSWORD=password)
+  [benign] ui/server.py:354:                    lines.append(f"EDUSCHEDULE_API_PASSWORD={cur_pass}")
+
+==============================================================================
+OVERALL WINDOWS QUALITY GATE: PASS (Release 37/37, Debug 37/37, Hygiene Clean)
+==============================================================================
