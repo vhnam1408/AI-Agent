@@ -433,7 +433,9 @@ html, body {
 .ev-missed { background: var(--orange-bg); color: #9A3412; border-left-color: var(--orange); }
 .ev-locked { background: var(--gray-bg); color: var(--gray); border-left-color: var(--gray); }
 .ev-proposal { background: #F5F3FF; color: var(--primary); border: 1.5px dashed var(--primary); }
-.ev-deadline { background: var(--red-bg); color: var(--red); border-left-color: var(--red); height: 22px !important; }
+.ev-deadline { background: var(--red-bg); color: var(--red); border-left-color: var(--red);  }
+
+.cal-event.ev-deadline { z-index: 4; padding-top: 2px; padding-bottom: 2px; }
 
 .month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
 .month-cell { min-height: 105px; padding: 6px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); background: #fff; }
@@ -492,3 +494,13 @@ html, body {
   .filter-bar, .form-grid-2 { grid-template-columns: 1fr; }
   .chat-composer { flex-direction: column; align-items: stretch; }
 }
+
+.review-week { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0; }
+.review-week input { width:auto; }
+#extract-tbody td { vertical-align:top; }
+#extract-tbody [data-ex-field=course] { min-width:135px; }
+#extract-tbody [data-ex-field=title] { min-width:210px; }
+#extract-tbody textarea { resize:vertical; line-height:1.4; }
+#extract-tbody [data-ex-field=room] { min-width:128px; }
+#extract-tbody [data-ex-field=date] { min-width:135px; }
+#extract-tbody .review-error { color:var(--red); white-space:normal; }

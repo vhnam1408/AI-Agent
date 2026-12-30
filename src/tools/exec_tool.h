@@ -18,6 +18,7 @@ public:
 
     [[nodiscard]] std::string_view name() const noexcept override;
     [[nodiscard]] std::string_view description() const noexcept override;
+    [[nodiscard]] std::string_view schema() const noexcept override;
     [[nodiscard]] ToolResult execute(std::string_view input) override;
 
 private:

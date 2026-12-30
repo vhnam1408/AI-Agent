@@ -306,11 +306,20 @@ private:
         if (event.tool_result) {
             step.tool_result = event.tool_result->message;
             step.tool_success = event.tool_result->success;
-            if (!event.tool_result->evidence_json.empty())
-                step.evidence = nlohmann::json::parse(event.tool_result->evidence_json);
+            if (!event.tool_result->evidence_json.empty()) {
+                auto parsedEvidence = nlohmann::json::parse(
+                    event.tool_result->evidence_json, nullptr, false);
+                if (!parsedEvidence.is_discarded()) {
+                    step.evidence = std::move(parsedEvidence);
+                }
+            }
             if (step.tool_name == "conflict_checker" && step.tool_success &&
                 !event.tool_result->checked_schedule_json.empty()) {
-                step.checked_schedule = nlohmann::json::parse(event.tool_result->checked_schedule_json);
+                auto parsedSchedule = nlohmann::json::parse(
+                    event.tool_result->checked_schedule_json, nullptr, false);
+                if (!parsedSchedule.is_discarded()) {
+                    step.checked_schedule = std::move(parsedSchedule);
+                }
             }
         }
 

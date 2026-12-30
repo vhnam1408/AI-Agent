@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cmath>
+#include <format>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -17,6 +19,20 @@
 namespace edu_schedule {
 
 namespace {
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+    const auto u8 = path.u8string();
+    return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
+}
+
+std::string formatUtcOffsetLabel(std::chrono::minutes offset) {
+    const long long totalMinutes = offset.count();
+    const char sign = totalMinutes < 0 ? '-' : '+';
+    const long long absMinutes = totalMinutes < 0 ? -totalMinutes : totalMinutes;
+    const long long hrs = absMinutes / 60;
+    const long long mins = absMinutes % 60;
+    return std::format("UTC{}{:02d}:{:02d}", sign, hrs, mins);
+}
 
 std::string trim(std::string_view s) {
     const auto first = s.find_first_not_of(" \t\n\r");
@@ -30,12 +46,14 @@ bool parseInt(std::string_view slice, int& out) noexcept {
     return ec == std::errc{} && ptr == slice.data() + slice.size();
 }
 
-// Hỗ trợ cả chuẩn ISO-8601 ("2026-11-09T01:00:00Z") và RFC 5545 ("20261109T010000Z")
+// Hỗ trợ cả chuẩn ISO-8601 ("2026-11-09T01:00:00Z") và RFC 5545 ("20261109T010000Z").
+// Bắt buộc có hậu tố 'Z'/'z' (UTC tường minh) và giây nằm trong [0, 59].
 std::optional<TimePoint> parseUtcTime(std::string_view raw) noexcept {
     std::string_view s = raw;
-    if (!s.empty() && (s.back() == 'Z' || s.back() == 'z')) {
-        s.remove_suffix(1);
+    if (s.empty() || (s.back() != 'Z' && s.back() != 'z')) {
+        return std::nullopt;
     }
+    s.remove_suffix(1);
 
     int y = 0, mo = 0, d = 0, h = 0, mi = 0, sec = 0;
     if (s.size() == 15 && s[8] == 'T') {
@@ -60,7 +78,7 @@ std::optional<TimePoint> parseUtcTime(std::string_view raw) noexcept {
         std::chrono::month{static_cast<unsigned>(mo)},
         std::chrono::day{static_cast<unsigned>(d)}
     };
-    if (!ymd.ok() || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec > 60) {
+    if (!ymd.ok() || h < 0 || h > 23 || mi < 0 || mi > 59 || sec < 0 || sec >= 60) {
         return std::nullopt;
     }
 
@@ -133,16 +151,16 @@ std::optional<std::string> validateOutputTarget(const std::filesystem::path& out
     }
     std::error_code ec;
     if (std::filesystem::is_directory(outPath, ec)) {
-        return "Error: Output path is a directory, not a file: " + outPath.string();
+        return "Error: Output path is a directory, not a file: " + pathToUtf8(outPath);
     }
     if (outPath.has_parent_path()) {
         const auto parent = outPath.parent_path();
         if (std::filesystem::exists(parent, ec) && !std::filesystem::is_directory(parent, ec)) {
-            return "Error: Parent path is not a directory: " + parent.string();
+            return "Error: Parent path is not a directory: " + pathToUtf8(parent);
         }
         std::filesystem::create_directories(parent, ec);
         if (ec) {
-            return "Error: Cannot create parent directory '" + parent.string() + "': " + ec.message();
+            return "Error: Cannot create parent directory '" + pathToUtf8(parent) + "': " + ec.message();
         }
     }
     return std::nullopt;
@@ -154,11 +172,13 @@ ICSExporterTool::ICSExporterTool(
     std::filesystem::path defaultOutputPath,
     std::shared_ptr<ITool> webSearchTool,
     std::shared_ptr<const ScheduleProposalStore> proposalStore,
-    std::shared_ptr<const ITaskRepository> taskRepository
+    std::shared_ptr<const ITaskRepository> taskRepository,
+    std::chrono::minutes displayUtcOffset
 ) : defaultOutputPath_(std::move(defaultOutputPath)),
     webSearchTool_(std::move(webSearchTool)),
     proposalStore_(std::move(proposalStore)),
-    taskRepository_(std::move(taskRepository)) {}
+    taskRepository_(std::move(taskRepository)),
+    displayUtcOffset_(displayUtcOffset) {}
 
 std::string_view ICSExporterTool::name() const noexcept {
     return "ics_exporter";
@@ -219,9 +239,19 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
             return {false, "Error: No schedule proposal available to export."};
         }
         const SchedulingResult& proposal = *proposalStore_->latestProposal;
-        if (proposal.status == SchedulingStatus::Infeasible) {
-            return {false, "Error: Cannot export an infeasible schedule proposal."};
+        if (proposal.status == SchedulingStatus::Infeasible
+            || proposal.status == SchedulingStatus::NeedsConfirmation) {
+            return {false, "Error: Cannot export an infeasible or unconfirmed schedule proposal."};
         }
+
+        std::chrono::minutes effectiveUtcOffset = displayUtcOffset_;
+        if (payload.contains("utc_offset_minutes") && payload["utc_offset_minutes"].is_number_integer()) {
+            const int offsetMin = payload["utc_offset_minutes"].get<int>();
+            if (offsetMin >= -720 && offsetMin <= 840) {
+                effectiveUtcOffset = std::chrono::minutes{offsetMin};
+            }
+        }
+        const std::string tzLabel = formatUtcOffsetLabel(effectiveUtcOffset);
 
         std::vector<std::string> sharedLinks;
         collectLinksFromJson(payload, webSearchTool_.get(), sharedLinks);
@@ -241,7 +271,7 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
                 const auto minutes = std::chrono::duration_cast<std::chrono::minutes>(
                     fe.time.end - fe.time.start).count();
                 std::string fullDesc = "Lich co dinh: " + fe.title
-                    + "\nThoi luong: " + std::to_string(minutes) + " phut (GMT+7)";
+                    + "\nThoi luong: " + std::to_string(minutes) + " phut (" + tzLabel + ")";
                 appendReferenceLinks(fullDesc, sharedLinks);
                 std::string uid = fe.id.empty()
                     ? ("fixed-" + std::to_string(feIndex) + "@eduschedule.agent")
@@ -355,11 +385,11 @@ ToolResult ICSExporterTool::execute(std::string_view input) {
     }
 
     if (!IcsExporter::saveToFile(outPath, events)) {
-        return {false, "Error: Failed to write .ics calendar file to " + outPath.string()};
+        return {false, "Error: Failed to write .ics calendar file to " + pathToUtf8(outPath)};
     }
 
     std::ostringstream msg;
-    msg << "Exported " << events.size() << " event(s) to " << outPath.string();
+    msg << "Exported " << events.size() << " event(s) to " << pathToUtf8(outPath);
     return {true, msg.str()};
 }
 

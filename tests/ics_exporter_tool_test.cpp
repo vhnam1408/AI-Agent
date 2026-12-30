@@ -1,6 +1,7 @@
 #include "tools/ics_exporter_tool.h"
 #include "tools/web_search_tool.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -8,6 +9,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -40,10 +42,15 @@ int main() {
             : std::filesystem::path("../assets/mock_web_search.json");
     auto webSearch = std::make_shared<WebSearchTool>(mockSearchPath, "");
 
-    const std::filesystem::path outputIcsPath = "task24_schedule.ics";
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "eduschedule_ics_exporter_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+
+    const std::filesystem::path outputIcsPath = tempDir / "task24_schedule.ics";
     ICSExporterTool exporter(outputIcsPath, webSearch);
 
-    // 1. Kiểm tra định danh ITool, bắt lỗi JSON và chặn Path Traversal
+    // 1. Kiểm tra định danh ITool, bắt lỗi JSON, định dạng UTC và chặn Path Traversal
     check(exporter.name() == "ics_exporter", "Tên công cụ phải là 'ics_exporter'");
     check(!exporter.description().empty(), "Mô tả công cụ không được rỗng");
     check(!exporter.execute("").success, "Phải từ chối chuỗi rỗng");
@@ -56,7 +63,13 @@ int main() {
     check(!exporter.execute(R"({
         "events": [{"summary": "Ngược giờ", "start_utc": "2026-11-09T05:00:00Z", "end_utc": "2026-11-09T02:00:00Z"}]
     })").success, "Phải từ chối sự kiện có start_utc >= end_utc");
-    std::cout << "  [PASS] 1. Kiểm tra hợp đồng ITool, bắt lỗi dữ liệu và chặn Path Traversal\n";
+    check(!exporter.execute(R"({
+        "events": [{"summary": "Thiếu Z", "start_utc": "2026-11-09T01:00:00", "end_utc": "2026-11-09T02:00:00"}]
+    })").success, "Phải từ chối timestamp thiếu hậu tố UTC 'Z'");
+    check(!exporter.execute(R"({
+        "events": [{"summary": "Giây 60", "start_utc": "2026-11-09T01:00:60Z", "end_utc": "2026-11-09T02:00:00Z"}]
+    })").success, "Phải từ chối timestamp có giây >= 60");
+    std::cout << "  [PASS] 1. Kiểm tra hợp đồng ITool, bắt lỗi UTC/dữ liệu và chặn Path Traversal\n";
 
     // 2. Xuất lịch học 3 sự kiện chuẩn RFC 5545 kèm link tài liệu từ JSON & WebSearchTool
     // Khung giờ theo giờ Việt Nam (UTC+7):
@@ -121,7 +134,57 @@ int main() {
           "Thiếu link DAG tự động lấy từ WebSearchTool");
 
     std::cout << "  [PASS] 3. Xác thực cấu trúc RFC 5545 (CRLF) & đính kèm đủ 4 link tài liệu học tập\n";
-    std::cout << "  -> Đã xuất tệp lịch thực tế tại: " << std::filesystem::absolute(outputIcsPath).string() << "\n";
+
+    // 4. Kiểm chứng xuất file .ics ra thư mục tiếng Việt có dấu UTF-8 trên Windows
+    {
+        const auto utf8Workspace = tempDir / std::filesystem::path(u8"Thư mục lịch tiếng Việt");
+        std::filesystem::create_directories(utf8Workspace, ec);
+        ICSExporterTool utf8Exporter(utf8Workspace / "default.ics", webSearch);
+        const std::string utf8Payload = R"JSON({
+            "output_path": "lịch_học_tuần.ics",
+            "events": [{
+                "summary": "Ôn tập C++23",
+                "start_utc": "2026-11-11T01:00:00Z",
+                "end_utc": "2026-11-11T02:30:00Z"
+            }]
+        })JSON";
+        const ToolResult utf8Res = utf8Exporter.execute(utf8Payload);
+        check(utf8Res.success, "ICSExporterTool phải xuất thành công vào thư mục tiếng Việt UTF-8: " + utf8Res.message);
+        const auto expectedUtf8File = utf8Workspace / std::filesystem::path(u8"lịch_học_tuần.ics");
+        check(std::filesystem::exists(expectedUtf8File), "File .ics tiếng Việt UTF-8 phải tồn tại trên đĩa");
+    }
+    std::cout << "  [PASS] 4. Xuất file .ics vào thư mục/tên file tiếng Việt UTF-8 thành công\n";
+
+    // 5. Chặn NeedsConfirmation & dùng nhãn múi giờ động theo displayUtcOffset
+    {
+        auto store = std::make_shared<ScheduleProposalStore>();
+        const TimePoint t0 = std::chrono::sys_days{std::chrono::year{2026} / std::chrono::December / 14}
+            + std::chrono::hours{1};
+        SchedulingResult needsConfirm;
+        needsConfirm.status = SchedulingStatus::NeedsConfirmation;
+        needsConfirm.proposedSchedule.studySessions.push_back(
+            StudySession{"S1", "T1", TimeSlot{t0, t0 + std::chrono::hours{1}}, false, SessionStatus::Planned});
+        store->latestProposal = needsConfirm;
+
+        ICSExporterTool guardExporter(tempDir / "guard.ics", nullptr, store, nullptr, std::chrono::hours{9});
+        check(!guardExporter.execute(R"({"source":"proposal"})").success,
+              "Phải từ chối xuất đề xuất ở trạng thái NeedsConfirmation");
+
+        SchedulingResult scheduled;
+        scheduled.status = SchedulingStatus::Scheduled;
+        scheduled.proposedSchedule.fixedEvents.push_back(
+            FixedEvent{"FE1", "Lý thuyết OOP", TimeSlot{t0, t0 + std::chrono::hours{2}}});
+        store->latestProposal = scheduled;
+        const ToolResult tzRes = guardExporter.execute(R"({"source":"proposal","scope":"fixed_events","output_path":"tz.ics"})");
+        check(tzRes.success, "Xuất fixed_events với múi giờ UTC+09:00 phải thành công");
+        std::ifstream tzIn(tempDir / "tz.ics", std::ios::binary);
+        const std::string tzContent((std::istreambuf_iterator<char>(tzIn)), std::istreambuf_iterator<char>());
+        check(tzContent.find("UTC+09:00") != std::string::npos && tzContent.find("GMT+7") == std::string::npos,
+              "Nhãn múi giờ trong mô tả FixedEvent phải theo displayUtcOffset thay vì hardcode GMT+7");
+    }
+    std::cout << "  [PASS] 5. Chặn NeedsConfirmation & định dạng nhãn múi giờ động (UTC+09:00)\n";
+
+    std::filesystem::remove_all(tempDir, ec);
     std::cout << "=== ALL ICS EXPORTER TOOL TESTS PASSED! ===\n";
     return 0;
 }

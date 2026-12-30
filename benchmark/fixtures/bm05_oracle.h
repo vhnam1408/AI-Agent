@@ -113,7 +113,7 @@ namespace benchmark_oracle {
         for (std::size_t i = 0; i < sessions.size(); ++i) {
             for (std::size_t j = i + 1;
                  j < sessions.size(); ++j) {
-
+ 
                 const auto& a = sessions[i];
                 const auto& b = sessions[j];
 

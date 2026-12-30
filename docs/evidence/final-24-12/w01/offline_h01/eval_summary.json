@@ -1,0 +1,24 @@
+{
+  "average_latency_ms": 3,
+  "model": "fake-offline",
+  "passed_tasks": 1,
+  "results": [
+    {
+      "difficulty": "hard",
+      "duration_ms": 3,
+      "failure_reason": "",
+      "feedback": "Đạt tất cả tiêu chí kiểm chứng chức năng (17/17).",
+      "passed": true,
+      "score": 1.0,
+      "status": "completed",
+      "steps": 3,
+      "task_id": "BM-H01",
+      "total_tokens": null,
+      "trajectory_error": "",
+      "trajectory_saved": true
+    }
+  ],
+  "success_rate": 100.0,
+  "total_tasks": 1,
+  "total_tokens": null
+}

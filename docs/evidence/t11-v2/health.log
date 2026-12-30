@@ -1,0 +1,7 @@
+Health port 18769 (isolated verification; 18766 reserved for host): {"ok": true, "service": "EduSchedule-Agent Web UI", "cpp_binary": "ai_agent.exe", "sha256_short": "ba1b38b35ca6051d", "dataset": "primary", "backend": "offline"}
+app.js 72523d235959047796cc192324f052c360f24c5e8c3d5772595c7328d735a040
+styles.css 82a2b715f567b80798af4e3917c2abcc3427ab35fb24a47d7b4f650e64636af3
+index.html a0e6e25cdfea536478d6493029db685cbbde79f18dd1e1909f6ab8f818501492
+C++ source f86e2271b0df2d26475f09e3594574b033a49ecd90d2ed9025fb8c632ead4d07
+Binary ba1b38b35ca6051d9398bbbdcc27e0e4a6613dafb7ec2ce1577b24bbabbf9d14
+PASS live HTTP/static SHA, isolated demo fixture, offline.

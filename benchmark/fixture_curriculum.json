@@ -1,0 +1,132 @@
+{
+  "description": "Standard Curriculum Fixture - 3 Courses, 10 Tasks for CORE-02 & CORE-03 Integration",
+  "courses": [
+    {
+      "id": "CSC10003",
+      "name": "Lập trình hướng đối tượng (OOP)",
+      "priority": "High"
+    },
+    {
+      "id": "CSC10004",
+      "name": "Hệ cơ sở dữ liệu (DBMS)",
+      "priority": "Mid"
+    },
+    {
+      "id": "NET101",
+      "name": "Mạng máy tính căn bản (Computer Networks)",
+      "priority": "Mid"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "oop_task_01",
+      "title": "Cài đặt ToolRegistry và FileTool",
+      "course_id": "CSC10003",
+      "estimated_minutes": 120,
+      "remaining_minutes": 120,
+      "priority": "High",
+      "status": "Todo",
+      "deadline_hours_from_now": 48,
+      "dependencies": []
+    },
+    {
+      "id": "oop_task_02",
+      "title": "Hiện thực TaskRepository và SkillLoader",
+      "course_id": "CSC10003",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "Mid",
+      "status": "Todo",
+      "deadline_hours_from_now": 96,
+      "dependencies": ["oop_task_01"]
+    },
+    {
+      "id": "oop_task_03",
+      "title": "Viết Unit Tests tích hợp CORE-02",
+      "course_id": "CSC10003",
+      "estimated_minutes": 60,
+      "remaining_minutes": 60,
+      "priority": "High",
+      "status": "Todo",
+      "deadline_hours_from_now": 120,
+      "dependencies": ["oop_task_02"]
+    },
+    {
+      "id": "oop_task_04",
+      "title": "Hoàn thiện báo cáo kiến trúc OOP và UML",
+      "course_id": "CSC10003",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "Mid",
+      "status": "Todo",
+      "deadline_hours_from_now": 168,
+      "dependencies": ["oop_task_03"]
+    },
+    {
+      "id": "db_task_01",
+      "title": "Thiết kế mô hình thực thể kết hợp ERD",
+      "course_id": "CSC10004",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "High",
+      "status": "Todo",
+      "deadline_hours_from_now": 72,
+      "dependencies": []
+    },
+    {
+      "id": "db_task_02",
+      "title": "Hiện thực lược đồ quan hệ và câu lệnh DDL",
+      "course_id": "CSC10004",
+      "estimated_minutes": 120,
+      "remaining_minutes": 120,
+      "priority": "Mid",
+      "status": "Todo",
+      "deadline_hours_from_now": 120,
+      "dependencies": ["db_task_01"]
+    },
+    {
+      "id": "db_task_03",
+      "title": "Viết truy vấn SQL nâng cao và tối ưu chỉ mục Index",
+      "course_id": "CSC10004",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "High",
+      "status": "Todo",
+      "deadline_hours_from_now": 168,
+      "dependencies": ["db_task_02"]
+    },
+    {
+      "id": "net_task_01",
+      "title": "Tìm hiểu giao thức TCP/UDP và lập trình Socket",
+      "course_id": "NET101",
+      "estimated_minutes": 60,
+      "remaining_minutes": 60,
+      "priority": "Mid",
+      "status": "Todo",
+      "deadline_hours_from_now": 48,
+      "dependencies": []
+    },
+    {
+      "id": "net_task_02",
+      "title": "Xây dựng ứng dụng Client-Server truyền nhận file",
+      "course_id": "NET101",
+      "estimated_minutes": 120,
+      "remaining_minutes": 120,
+      "priority": "High",
+      "status": "Todo",
+      "deadline_hours_from_now": 96,
+      "dependencies": ["net_task_01"]
+    },
+    {
+      "id": "net_task_03",
+      "title": "Đo kiểm băng thông và phân tích gói tin Wireshark",
+      "course_id": "NET101",
+      "estimated_minutes": 90,
+      "remaining_minutes": 90,
+      "priority": "Low",
+      "status": "Todo",
+      "deadline_hours_from_now": 144,
+      "dependencies": ["net_task_02"]
+    }
+  ]
+}

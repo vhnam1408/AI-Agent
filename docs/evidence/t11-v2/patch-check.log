@@ -1,0 +1,1 @@
+PASS git apply --check --whitespace=error on ae69b85

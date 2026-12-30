@@ -20,12 +20,14 @@ Hướng dẫn AI Agent xử lý các tình huống sinh viên bị trễ tiến
 ---
 
 ## 3. Phối hợp Tool
-1. Dùng `task_manager` để cập nhật trạng thái `Missed` hoặc tăng `remaining_minutes`.
-2. Dùng `schedule_solver` với cờ recovery để sinh phương án bù giờ:
+1. Dữ liệu `fixed_events` và `study_sessions` (kể cả phiên `Missed` và `Locked`) đã được nạp sẵn trong `schedule_solver` — **không** gọi `exec` và **không** gọi `memory_search` để dò tìm session/fixed event.
+2. Gọi thẳng `schedule_solver` với `operation = "recovery_preview"` để sinh phương án bù giờ:
    ```json
    {
-     "action": "preview_recovery",
-     "missed_session_id": "session_oop_03"
+     "operation": "recovery_preview",
+     "missed_session_id": "S_CODE_MISSED"
    }
    ```
-3. Trình bày rõ lý do và sự đánh đổi (trade-offs) cho người học trước khi chốt lịch mới.
+3. Chỉ gọi `conflict_checker` khi `schedule_solver` trả trạng thái `Scheduled` hoặc `PartiallyScheduled`. Nếu `schedule_solver` trả `Infeasible`, **không** gọi `conflict_checker` mà báo thẳng lý do bất khả thi và số phút thiếu.
+4. Khi trình bày giờ lịch học / deadline cho người dùng, luôn dùng đúng các trường trong `local_time_summary_utc_plus_7` (`UTC+07:00`) do `schedule_solver` trả về, không tự nhẩm đổi từ `unix_seconds_utc`.
+5. Trình bày rõ lý do và sự đánh đổi (trade-offs) cho người học trước khi chốt lịch mới.

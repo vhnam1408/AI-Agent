@@ -1,0 +1,13 @@
+.gitignore: T11 edit pairs preserved=True; W01 edit pairs preserved=True
+CMakeLists.txt: T11 edit pairs preserved=True; W01 edit pairs preserved=True
+src/agent/api_cli.cpp: T11 edit pairs preserved=True; W01 edit pairs preserved=True
+ui/static/app.js: T11 edit pairs preserved=True; W01 edit pairs preserved=True
+ui/static/styles.css: T11 edit pairs preserved=True; W01 edit pairs preserved=True
+docs/EduSchedule_Colab_Qwen4_Strata.ipynb: W01 content unchanged (normalized line endings)
+include/agent/agent_loop.h: W01 content unchanged (normalized line endings)
+src/agent/agent_loop.cpp: W01 content unchanged (normalized line endings)
+src/agent/deadline_extractor.cpp: W01 content unchanged (normalized line endings)
+tests/chat_image_test.py: W01 content unchanged (normalized line endings)
+tests/vision_extract_test.mjs: W01 content unchanged (normalized line endings)
+ui/server.py: W01 content unchanged (normalized line endings)
+ui/static/index.html: W01 content unchanged (normalized line endings)

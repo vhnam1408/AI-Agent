@@ -9,6 +9,8 @@
   const HOUR_START = 6;
   const HOUR_END = 22;
   const PX_PER_HOUR = 52;
+  const DEADLINE_MARKER_HEIGHT = 22;
+  const WINDOW_ORDER_ERROR = 'Giờ kết thúc phải lớn hơn giờ bắt đầu.';
 
   const TOOL_LABELS = {
     calculator: 'Tính toán',
@@ -54,7 +56,7 @@
   const BACKEND_LABELS = {
     offline: 'Chế độ ngoại tuyến',
     local_ollama: 'Trợ lý trên máy',
-    kaggle_remote: 'Qwen4 — Trợ lý trực tuyến',
+    kaggle_remote: 'Qwen4 — Colab / Remote',
   };
 
   const state = {
@@ -74,6 +76,13 @@
   function pad2(n) { return String(n).padStart(2, '0'); }
 
   function labelStatus(s) { return STATUS_LABELS[s] || 'Đang chờ'; }
+  // All views derive session styling from the persisted status, not wall-clock time.
+  function sessionPresentation(s) {
+    if (s.status === 'Completed') return { kind: 'completed', css: 'ev-completed', pill: 'pill-online', label: labelStatus(s.status) };
+    if (s.status === 'Missed') return { kind: 'missed', css: 'ev-missed', pill: 'pill-offline', label: labelStatus(s.status) };
+    if (s.is_locked) return { kind: 'locked', css: 'ev-locked', pill: 'pill-neutral', label: s.status === 'Planned' ? labelStatus('Locked') : labelStatus(s.status) };
+    return { kind: 'study', css: 'ev-study', pill: 'pill-primary', label: labelStatus(s.status) };
+  }
   function labelPriority(p) { return PRIORITY_LABELS[p] || 'Trung bình'; }
   function labelTool(name) { return TOOL_LABELS[name] || 'Xử lý yêu cầu'; }
 
@@ -107,6 +116,9 @@
     }
     if (code === 'DUPLICATE') return 'Nhiệm vụ này đã tồn tại trong danh sách.';
     if (code === 'CYCLE') return 'Thứ tự yêu cầu trước giữa các nhiệm vụ bị lặp vòng. Vui lòng điều chỉnh lại.';
+    if (msg === WINDOW_ORDER_ERROR) return WINDOW_ORDER_ERROR;
+    if (code === 'SESSION_NOT_PLANNED') return 'Chỉ có thể di chuyển buổi học đang chờ.';
+    if (code === 'DURATION_CHANGED') return 'Di chuyển buổi học phải giữ nguyên thời lượng.';
     if (code === 'LOCKED') return 'Buổi học này đã khóa nên không thể di chuyển.';
     if (code === 'CONFIRMATION_REQUIRED') return 'Vui lòng xác nhận trước khi lưu lịch.';
     if (code === 'VALIDATION_FAILED') {
@@ -205,11 +217,16 @@
     return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
   }
 
+  function parseStrictTime24(str) {
+    const raw = String(str || '').trim();
+    const m = raw.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
   function timeInputToMins(str, fallback) {
-    if (!str || !str.includes(':')) return fallback;
-    const [h, m] = str.split(':').map(Number);
-    if (Number.isNaN(h) || Number.isNaN(m)) return fallback;
-    return h * 60 + m;
+    const parsed = parseStrictTime24(str);
+    return parsed === null ? fallback : parsed;
   }
 
   function esc(str) {
@@ -360,7 +377,7 @@
         });
         return await resp.json();
       } catch {
-        if (attempt === 1) return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
+        if (attempt === 1 || body.op === 'fixed_event_create') return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
         await new Promise(r => setTimeout(r, 150));
       }
     }
@@ -405,12 +422,24 @@
   }
 
   // ==================== STATE LOAD & RENDER ====================
+  function syncStudyWindowInputs(w = {}) {
+    for (const [startId, endId, maxId] of [
+      ['inp-win-start', 'inp-win-end', 'inp-max-daily'],
+      ['wi-win-start', 'wi-win-end', 'wi-max-daily'],
+    ]) {
+      document.getElementById(startId).value = minsToTimeInput(w.start_minutes ?? 480);
+      document.getElementById(endId).value = minsToTimeInput(w.end_minutes ?? 1320);
+      document.getElementById(maxId).value = w.max_daily_study_minutes ?? '';
+    }
+  }
+
   async function loadState(silent = false) {
     const res = await apiGet('/api/state');
     if (!res.ok) {
       toast(friendlyError(res.error, res.error_code), 'error');
       return;
     }
+    const datasetChanged = state.data?.dataset !== res.dataset;
     state.data = res;
     if (!state.miniMonth) {
       const [y, m] = state.calAnchorDate.split('-').map(Number);
@@ -423,12 +452,7 @@
     renderCalendar();
     renderRecoveryTab();
     renderAdvancedDrawer();
-    if (!silent) {
-      const w = res.study_window || {};
-      document.getElementById('inp-win-start').value = minsToTimeInput(w.start_minutes ?? 480);
-      document.getElementById('inp-win-end').value = minsToTimeInput(w.end_minutes ?? 1320);
-      document.getElementById('inp-max-daily').value = w.max_daily_study_minutes ?? '';
-    }
+    if (!silent || datasetChanged) syncStudyWindowInputs(res.study_window);
   }
 
   function renderHeader() {
@@ -517,12 +541,9 @@
     const sesWrap = document.getElementById('overview-sessions');
     sesWrap.innerHTML = sessions.length ? sessions.map(s => {
       const task = tMap.get(s.task_id);
-      const pillCls = s.status === 'Completed' ? 'pill-online'
-        : s.status === 'Missed' ? 'pill-offline'
-        : s.is_locked ? 'pill-neutral' : 'pill-primary';
-      const statusText = s.is_locked && s.status === 'Planned' ? 'Đã khóa' : labelStatus(s.status);
+      const { pill: pillCls, label: statusText } = sessionPresentation(s);
       return `
-        <div class="list-item">
+        <div class="list-item" data-session-id="${esc(s.id)}">
           <div>
             <strong>${esc(task ? task.title : 'Buổi tự học')}</strong>
             <div class="muted small">${fmtDateTimeVN(s.start_utc_seconds)} – ${fmtTimeVN(s.end_utc_seconds)}${s.is_locked ? ' · Đã khóa' : ''}</div>
@@ -668,6 +689,22 @@
     renderExtractTable();
   }
 
+  function visionDetails(it) {
+    const text = (it.evidence || it.title || '').toLowerCase();
+    const day = text.match(/(?:thứ\s*|(?:^|\s)t)([2-7]|hai|ba|tư|năm|sáu|bảy)(?!\d)|chủ nhật|\bcn\b/u);
+    const names = ['hai','ba','tư','năm','sáu','bảy'];
+    const weekday = Number.isInteger(it.weekday) && it.weekday >= 2 && it.weekday <= 8 ? String(it.weekday) : !day ? '' : !day[1] ? '8' : String(Number(day[1]) || names.indexOf(day[1])+2);
+    const range = text.match(/(?:^|\D)([01]?\d|2[0-3])[:h]([0-5]\d)\s*(?:đến|[-–—])\s*([01]?\d|2[0-3])[:h]([0-5]\d)/u);
+    return { weekday,
+      start: range ? pad2(+range[1])+':'+range[2] : '',
+      end: range ? pad2(+range[3])+':'+range[4] : '' };
+  }
+
+  const weekdayOf = date => (new Date(date+'T00:00:00Z').getUTCDay() || 7) + 1;
+  function resetConfirmation() {
+    document.getElementById('chk-confirm-extract').checked = false;
+  }
+
   function renderExtractTable() {
     const tbody = document.getElementById('extract-tbody');
     if (!state.extractRows.length) {
@@ -683,13 +720,16 @@
             <option value="class" ${r.kind === 'class' ? 'selected' : ''}>Lịch cố định</option>
           </select>
         </td>
-        <td><input class="input" data-ex-field="course" value="${esc(r.course)}" placeholder="CSC10003" /></td>
-        <td><input class="input" data-ex-field="title" value="${esc(r.title)}" placeholder="Tên bài / Môn học" /></td>
-        <td><input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" aria-label="Ngày" />
+        <td><textarea class="input" rows="3" data-ex-field="course" aria-label="Môn học">${esc(r.course)}</textarea></td>
+        <td><textarea class="input" rows="3" data-ex-field="title" aria-label="Tiêu đề">${esc(r.title)}</textarea>
+          <div class="review-error small" role="status">${esc(r.error || '')}</div></td>
+        <td>${r.kind === 'class' ? '<select class="input" data-ex-field="weekday" aria-label="Thứ"><option value="">Chọn thứ</option>' +
+          [2,3,4,5,6,7,8].map(n => '<option value="'+n+'" '+(Number(r.weekday)===n?'selected':'')+'>'+(n===8?'Chủ nhật':'Thứ '+n)+'</option>').join('')+'</select>' : ''}
+          <input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" aria-label="Ngày" />
           ${r.needsConfirmation ? '<div class="small pill-danger" role="status">Cần xác nhận ngày và giờ trước khi lưu.</div>' : ''}
         </td>
-        <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" /></td>
-        <td><input class="input" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" placeholder="HH:mm hoặc phút" /></td>
+        <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" aria-label="Giờ bắt đầu hoặc hạn" /></td>
+        <td><input class="input" type="${r.kind === 'class' ? 'time' : 'number'}" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" aria-label="Kết thúc hoặc phút" placeholder="Phút" /></td>
         <td><input class="input" data-ex-field="room" value="${esc(r.room)}" placeholder="Phòng / Ghi chú" /></td>
         <td><button class="btn btn-danger btn-xs" data-ex-del="${i}" aria-label="Xóa dòng">×</button></td>
       </tr>
@@ -818,10 +858,7 @@
 
     for (const ss of (d.schedule?.study_sessions || [])) {
       const task = tMap.get(ss.task_id);
-      let kind = 'study', css = 'ev-study';
-      if (ss.status === 'Completed') { kind = 'completed'; css = 'ev-completed'; }
-      else if (ss.status === 'Missed') { kind = 'missed'; css = 'ev-missed'; }
-      else if (ss.is_locked) { kind = 'locked'; css = 'ev-locked'; }
+      const { kind, css } = sessionPresentation(ss);
 
       if (state.filters.has(kind)) {
         events.push({
@@ -852,7 +889,7 @@
           events.push({
             kind: 'deadline', css: 'ev-deadline', id: `DL-${t.id}`,
             title: `Hạn nộp: ${t.title}`,
-            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds + 1800, raw: t, draggable: false,
+            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds, raw: t, draggable: false,
           });
         }
       }
@@ -933,7 +970,7 @@
         });
         html += `<div class="month-cell ${ds === today ? 'today' : ''}" data-day-cell="${ds}">
           <div style="font-size:12px;font-weight:600;margin-bottom:4px">${ds.slice(8)}/${ds.slice(5, 7)}</div>
-          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}">${fmtTimeVN(ev.start)} ${esc(ev.title)}</span>`).join('')}
+          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}">${fmtTimeVN(ev.start)} ${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</span>`).join('')}
           ${dayEvs.length > 4 ? `<div class="muted small">+${dayEvs.length - 4} khác</div>` : ''}
         </div>`;
       }
@@ -976,8 +1013,34 @@
         ? `<div class="now-line" style="top:${((nowParts.hh - HOUR_START) + nowParts.mm / 60) * PX_PER_HOUR}px"></div>`
         : '';
 
+      // Deadlines are instants. Keep their markers inside the grid and separate
+      // nearby markers (including 22:00 and 23:59 on the same date).
+      const gridHeight = (HOUR_END - HOUR_START) * PX_PER_HOUR;
+      const deadlines = dayEvs.filter(ev => ev.kind === 'deadline').sort((a, b) => a.start - b.start);
+      const deadlineTops = new Map();
+      const spacing = Math.min(DEADLINE_MARKER_HEIGHT + 2,
+        (gridHeight - DEADLINE_MARKER_HEIGHT) / Math.max(1, deadlines.length - 1));
+      let previousTop = -spacing;
+      deadlines.forEach((ev, i) => {
+        const p = vnParts(ev.start);
+        const desired = (p.hh + p.mm / 60 - HOUR_START) * PX_PER_HOUR;
+        const latest = gridHeight - DEADLINE_MARKER_HEIGHT - (deadlines.length - i - 1) * spacing;
+        const top = Math.max(0, Math.min(latest, Math.max(previousTop + spacing, desired)));
+        deadlineTops.set(ev.id, top);
+        previousTop = top;
+      });
       const blocks = dayEvs.map(ev => {
         const ps = vnParts(ev.start);
+        if (ev.kind === 'deadline') {
+          const hour = ps.hh + ps.mm / 60;
+          const top = deadlineTops.get(ev.id);
+          const edge = hour < HOUR_START ? '↑ ' : hour > HOUR_END ? '↓ ' : '';
+          return `<div class="cal-event ev-deadline" style="top:${top}px;height:${DEADLINE_MARKER_HEIGHT}px"
+            data-ev-id="${esc(ev.id)}" data-ev-kind="deadline" draggable="false"
+            title="${esc(ev.title)} (${fmtTimeVN(ev.start)})">
+            <div class="cal-event-title">${edge}${fmtTimeVN(ev.start)} · ${esc(ev.title)}</div>
+          </div>`;
+        }
         const pe = vnParts(ev.end);
         const startH = Math.max(HOUR_START, ps.hh + ps.mm / 60);
         const endH = Math.min(HOUR_END, Math.max(startH + 0.4, pe.hh + pe.mm / 60));
@@ -988,7 +1051,7 @@
                data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}"
                draggable="${ev.draggable ? 'true' : 'false'}"
                title="${esc(ev.title)} (${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)})">
-            <div class="cal-event-title">${esc(ev.title)}</div>
+            <div class="cal-event-title">${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</div>
             <div class="cal-event-time">${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)}</div>
           </div>
         `;
@@ -1101,7 +1164,7 @@
     openModal('Chi tiết buổi tự học', `
       <p><strong>${esc(t ? t.title : 'Buổi tự học')}</strong></p>
       <p class="muted">Thời gian: ${fmtDateTimeVN(ss.start_utc_seconds)} – ${fmtTimeVN(ss.end_utc_seconds)}</p>
-      <p class="muted">Trạng thái: <strong>${esc(labelStatus(ss.status))}</strong> · Khóa cố định: <strong>${ss.is_locked ? 'Đã khóa' : 'Chưa khóa'}</strong></p>
+      <p class="muted">Trạng thái: <span class="pill ${sessionPresentation(ss).pill}">${esc(labelStatus(ss.status))}</span> · Khóa cố định: <strong>${ss.is_locked ? 'Đã khóa' : 'Chưa khóa'}</strong></p>
       ${ss.recovered_from_session_id ? `<p class="muted small">Đây là buổi học bù cho một buổi đã bỏ lỡ trước đó.</p>` : ''}
       <div class="btn-group mt-12">
         <button class="btn btn-primary btn-sm" data-ss-set="Completed">Hoàn thành</button>
@@ -1331,7 +1394,7 @@
             <select name="backend" class="input">
               <option value="offline" ${cfg.backend === 'offline' ? 'selected' : ''}>Chế độ ngoại tuyến</option>
               <option value="local_ollama" ${cfg.backend === 'local_ollama' ? 'selected' : ''}>Trợ lý trên máy</option>
-              <option value="kaggle_remote" ${cfg.backend === 'kaggle_remote' ? 'selected' : ''}>Qwen4 — Trợ lý trực tuyến</option>
+              <option value="kaggle_remote" ${cfg.backend === 'kaggle_remote' ? 'selected' : ''}>Qwen4 — Colab / Remote</option>
             </select>
           </div>
           <div class="form-row">
@@ -1385,10 +1448,12 @@
     document.querySelectorAll('.dataset-btn').forEach(btn => {
       btn.onclick = async () => {
         state.recoveryPreview = null;
+        state.draggingSession = null;
         const res = await apiPost('/api/dataset', { dataset: btn.dataset.dataset, reseed: false });
         if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
         state.data = res;
-        renderHeader(); renderOverview(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
+        syncStudyWindowInputs(res.study_window);
+        renderHeader(); renderOverview(); renderChat(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
         toast(`Đang dùng bộ dữ liệu: ${btn.textContent}`, 'success');
       };
     });
@@ -1399,7 +1464,10 @@
       const res = await apiPost('/api/dataset', { dataset: ds, reseed: true });
       if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
       state.data = res;
-      renderOverview(); renderTasks(); renderCalendar(); renderRecoveryTab();
+      state.draggingSession = null;
+      state.recoveryPreview = null;
+      syncStudyWindowInputs(res.study_window);
+      renderHeader(); renderOverview(); renderChat(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
       toast('Đã khôi phục dữ liệu mẫu.', 'success');
     };
 
@@ -1416,14 +1484,12 @@
       await loadState(true);
     };
 
-    document.getElementById('chat-file-input').onchange = async (ev) => {
-      const file = ev.target.files?.[0];
+    const attachChatFile = async (file) => {
       if (!file) return;
-      const b64 = await fileToBase64(file);
-      const isImg = /\.(png|jpe?g)$/i.test(file.name);
-      if (isImg && !state.data?.probe?.supports_vision) {
-        toast('Trợ lý hiện tại chưa hỗ trợ đọc hình ảnh.', 'error');
+      if (file.type.startsWith('image/') && !state.data?.probe?.supports_vision) {
+        return toast('Hãy nhấn Kiểm tra kết nối với model hỗ trợ ảnh trước.', 'error');
       }
+      const b64 = await fileToBase64(file);
       const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: false });
       if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
       state.chatAttachment = { name: file.name, kind: res.kind, text: res.text || '', uploaded_path: res.uploaded_path };
@@ -1431,8 +1497,19 @@
       pv.classList.remove('hidden');
       pv.innerHTML = `Đã đính kèm: <strong>${esc(file.name)}</strong> <button class="btn btn-ghost btn-xs" id="btn-rm-att">Gỡ</button>`;
       document.getElementById('btn-rm-att').onclick = () => { state.chatAttachment = null; pv.classList.add('hidden'); };
-      ev.target.value = '';
     };
+    document.getElementById('chat-file-input').onchange = ev => {
+      const file = ev.target.files[0];
+      ev.target.value = '';
+      return attachChatFile(file);
+    };
+    document.getElementById('chat-input').addEventListener('paste', ev => {
+      const image = Array.from(ev.clipboardData?.items || []).find(it => it.type.startsWith('image/'));
+      if (image) {
+        ev.preventDefault();
+        attachChatFile(image.getAsFile());
+      }
+    });
 
     document.getElementById('chat-input').addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -1445,7 +1522,9 @@
       ev.preventDefault();
       const inp = document.getElementById('chat-input');
       const webSearch = ev.submitter?.id === 'btn-web-search';
-      let goal = inp.value.trim();
+      const image_path = state.chatAttachment?.kind === 'image' ? state.chatAttachment.uploaded_path : undefined;
+      if (image_path && webSearch) return toast('Hãy gỡ ảnh trước khi tìm trên web.', 'error');
+      let goal = inp.value.trim() || (image_path ? 'Mô tả nội dung ảnh này.' : '');
       if (webSearch && !goal) goal = 'Binary search algorithm';
       if (!goal && state.chatAttachment?.text) goal = `Phân tích nội dung tệp ${state.chatAttachment.name}`;
       if (!goal) return;
@@ -1462,7 +1541,8 @@
       document.getElementById('chat-upload-preview').classList.add('hidden');
 
       try {
-        await apiPost('/api/chat', { goal, max_steps: 8, search_web: webSearch });
+        const reply = await apiPost('/api/chat', { goal, max_steps: 8, search_web: webSearch, image_path });
+        if (!reply.ok) toast(friendlyError(reply.error, reply.error_code), 'error');
       } finally {
         sendBtn.disabled = false;
         searchBtn.disabled = false;
@@ -1549,33 +1629,56 @@
       if (!tr) return;
       const idx = Number(tr.dataset.exIdx);
       const field = ev.target.dataset.exField;
-      if (field && state.extractRows[idx]) state.extractRows[idx][field] = ev.target.value;
+      const row = state.extractRows[idx];
+      if (!row || !field) return;
+      resetConfirmation();
+      if (field === 'kind' && (row.kind === 'class') !== (ev.target.value === 'class')) {
+        row.end_or_mins = '';
+        row.weekday = '';
+      }
+      row[field] = ev.target.value;
+      row.error = '';
+      tr.querySelector('.review-error').textContent = '';
+      if (field === 'kind') renderExtractTable();
+    };
+    document.getElementById('apply-week').onclick = () => {
+      const date = document.getElementById('review-week').value;
+      if (!date) return toast('Hãy chọn tuần học trước.', 'error');
+      for (const r of state.extractRows) {
+        if (r.kind === 'class' && r.weekday && !r.date) r.date = addDaysStr(getMondayStr(date), Number(r.weekday)-2);
+      }
+      resetConfirmation();
+      renderExtractTable();
     };
     document.getElementById('extract-tbody').onclick = (ev) => {
       const del = ev.target.closest('[data-ex-del]');
       if (!del) return;
+      resetConfirmation();
       state.extractRows.splice(Number(del.dataset.exDel), 1);
       renderExtractTable();
     };
 
     const appendExtractedItems = (items) => {
+      resetConfirmation();
       for (const it of (items || [])) {
         const needsConfirmation = it.needs_confirmation || it.deadline_utc_seconds == null;
         let date = needsConfirmation ? (it.local_date || '') : '';
-        let st = '';
+        let st = needsConfirmation ? (it.local_time || '') : '';
         if (!needsConfirmation) {
           const p = vnParts(it.deadline_utc_seconds);
           date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
           st = `${pad2(p.hh)}:${pad2(p.mm)}`;
         }
+        const lesson = it.kind === 'class' ? visionDetails(it) : null;
         state.extractRows.push({
+          weekday: lesson?.weekday || '',
           kind: it.kind || 'assignment',
           course: it.course || '',
           title: it.title || it.evidence || '',
           date,
-          start_time: st,
+          start_time: lesson?.start || st,
           needsConfirmation,
-          end_or_mins: it.kind === 'class' ? '11:00' : '90',
+          end_or_mins: lesson ? lesson.end : '90',
           room: it.location || '',
         });
       }
@@ -1591,78 +1694,114 @@
       toast(`Đã trích xuất ${res.items?.length || 0} mục — hãy kiểm tra lại trước khi lưu.`, 'success');
     };
 
-    document.getElementById('extract-file-input').onchange = async (ev) => {
-      const file = ev.target.files?.[0];
+    const handleExtractFile = async (file, sourceLabel = 'tệp') => {
       if (!file) return;
+      const filename = file.name || `clipboard_${Date.now()}.png`;
+      const isImg = /\.(png|jpe?g)$/i.test(filename) || (file.type || '').startsWith('image/');
+      const uploadName = isImg && !/\.(png|jpe?g)$/i.test(filename)
+        ? `clipboard_${Date.now()}.${(file.type || '').includes('jpeg') ? 'jpg' : 'png'}`
+        : filename;
       const b64 = await fileToBase64(file);
-      const isImg = /\.(png|jpe?g)$/i.test(file.name);
       const prev = document.getElementById('extract-image-preview');
       if (isImg) {
         prev.classList.remove('hidden');
-        prev.innerHTML = `<div class="muted small">Ảnh đã chọn: ${esc(file.name)}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+        prev.innerHTML = `<div class="muted small">Ảnh từ ${esc(sourceLabel)}: <strong>${esc(uploadName)}</strong> — đang trích xuất qua Vision...</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
       } else {
         prev.classList.add('hidden');
       }
-      const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: true });
-      ev.target.value = '';
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      const res = await apiPost('/api/upload', { filename: uploadName, content_base64: b64, extract: true });
+      if (!res.ok) {
+        if (isImg) {
+          prev.innerHTML = `<div class="small" style="color:var(--red)">Lỗi trích xuất ảnh (${esc(uploadName)}): ${esc(friendlyError(res.error, res.error_code))}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+        }
+        return toast(friendlyError(res.error, res.error_code), 'error');
+      }
+      if (isImg) {
+        const modelTag = res.model ? ` (${res.model})` : '';
+        prev.innerHTML = `<div class="muted small">Đã trích xuất ${res.items?.length || 0} mục từ ${esc(uploadName)}${esc(modelTag)} — hãy kiểm tra bảng bên dưới trước khi lưu.</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+      }
       appendExtractedItems(res.items);
-      toast(`Đã trích xuất ${res.items?.length || 0} mục từ tệp.`, 'success');
+      toast(`Đã trích xuất ${res.items?.length || 0} mục từ ${sourceLabel}.`, 'success');
     };
 
-    document.getElementById('btn-commit-extract').onclick = async () => {
-      if (!document.getElementById('chk-confirm-extract').checked) {
-        return toast('Vui lòng đánh dấu ô xác nhận đã kiểm tra thông tin trước khi lưu.', 'error');
-      }
-      if (!state.extractRows.length) return toast('Bảng duyệt đang trống.', 'error');
-      if (state.extractRows.some(r => r.title.trim() && (!r.date || !r.start_time))) {
-        return toast('Hãy điền và xác nhận ngày, giờ cho từng mục có tiêu đề trước khi lưu.', 'error');
-      }
-      let saved = 0;
-      for (const r of state.extractRows) {
-        if (!r.title.trim()) continue;
-        if (r.kind === 'class') {
-          const startSec = vnDateToUtcSec(r.date, r.start_time);
-          const endTime = r.end_or_mins.includes(':') ? r.end_or_mins : minsToTimeInput(timeInputToMins(r.start_time, 480) + (Number(r.end_or_mins) || 90));
-          const endSec = vnDateToUtcSec(r.date, endTime);
-          const res = await apiPost('/api/op', {
-            op: 'fixed_event_create',
-            fixed_event: {
-              id: `FE_${Date.now()}_${saved}`,
-              title: `${r.course ? r.course + ' - ' : ''}${r.title}${r.room ? ' (' + r.room + ')' : ''}`,
-              start_utc_seconds: startSec,
-              end_utc_seconds: endSec,
-            },
-          });
-          if (res.ok) saved++;
-          else toast(friendlyError(res.error, res.error_code), 'error');
-        } else {
-          const dlSec = vnDateToUtcSec(r.date, r.start_time);
-          const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
-          const res = await apiPost('/api/op', {
-            op: 'task_create',
-            task: {
-              id: `EXT_${Date.now()}_${saved}`,
-              course_id: r.course.trim() || 'Chung',
-              title: r.title.trim(),
-              priority: r.kind === 'exam' ? 'High' : 'Mid',
-              status: 'Todo',
-              estimated_minutes: mins,
-              remaining_minutes: mins,
-              deadline_utc_seconds: dlSec,
-              dependencies: [],
-            },
-          });
-          if (res.ok) saved++;
-          else toast(friendlyError(res.error, res.error_code), 'error');
+    document.getElementById('extract-file-input').onchange = async (ev) => {
+      const file = ev.target.files?.[0];
+      ev.target.value = '';
+      await handleExtractFile(file, 'tệp tải lên');
+    };
+
+    document.addEventListener('paste', async (ev) => {
+      if (state.tab !== 'tasks') return;
+      const items = ev.clipboardData?.items || [];
+      for (const it of items) {
+        if (it.type && it.type.startsWith('image/')) {
+          const blob = it.getAsFile();
+          if (blob) {
+            ev.preventDefault();
+            toast('Đã nhận ảnh từ clipboard — đang gửi trích xuất...', 'info');
+            await handleExtractFile(blob, 'clipboard (Ctrl+V)');
+            return;
+          }
         }
       }
-      if (saved > 0) {
-        state.extractRows = [];
-        document.getElementById('chk-confirm-extract').checked = false;
-        toast(`Đã lưu ${saved} mục vào danh sách của bạn.`, 'success');
-        await loadState(true);
+    });
+
+    const commit = document.getElementById('btn-commit-extract');
+    commit.onclick = async () => {
+      if (commit.disabled) return;
+      if (!document.getElementById('chk-confirm-extract').checked)
+        return toast('Hãy kiểm tra và đánh dấu xác nhận trước khi lưu.', 'error');
+      if (!state.extractRows.length) return toast('Bảng duyệt đang trống.', 'error');
+
+      const rows = [...state.extractRows];
+      const requests = rows.map(r => {
+        r.error = '';
+        const fail = msg => { r.error = msg; return null; };
+        if (!r.title.trim() || !r.date || !r.start_time) return fail('Thiếu tiêu đề, ngày hoặc giờ.');
+        const start = vnDateToUtcSec(r.date, r.start_time);
+        if (r.kind === 'class') {
+          const course = r.course.trim();
+          const note = r.room.trim();
+          const title = r.title.trim() + (note ? ' (' + note + ')' : '');
+          if (r.weekday && Number(r.weekday) !== weekdayOf(r.date)) return fail('Thứ không khớp ngày.');
+          if (!r.end_or_mins || r.end_or_mins <= r.start_time) return fail('Giờ kết thúc phải sau giờ bắt đầu.');
+          const end = vnDateToUtcSec(r.date, r.end_or_mins);
+          const fullTitle = (course ? course + ' - ' : '') + title;
+          return {op:'fixed_event_create', fixed_event:{
+            id:'FE_'+crypto.randomUUID(), title:fullTitle, start_utc_seconds:start, end_utc_seconds:end
+          }};
+        }
+        const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
+        return {op:'task_create',task:{
+          id:'EXT_'+crypto.randomUUID(), course_id:r.course.trim() || 'Chung', title:r.title.trim(),
+          priority:r.kind === 'exam' ? 'High' : 'Mid', status:'Todo',
+          estimated_minutes:mins, remaining_minutes:mins, deadline_utc_seconds:start, dependencies:[]
+        }};
+      });
+      resetConfirmation();
+      if (requests.includes(null)) {
+        renderExtractTable();
+        return toast('Chưa lưu. Hãy kiểm tra các dòng báo lỗi.', 'error');
       }
+      commit.disabled = true;
+      const table = document.getElementById('extract-tbody');
+      table.inert = true;
+      const saved = new Set();
+      try {
+        for (const [i, request] of requests.entries()) {
+          const res = await apiPost('/api/op', request);
+          if (res.ok) saved.add(rows[i]);
+          else rows[i].error = friendlyError(res.error, res.error_code);
+        }
+      } finally {
+        state.extractRows = state.extractRows.filter(r => !saved.has(r));
+        table.inert = false;
+        renderExtractTable();
+        try { await loadState(true); } finally { commit.disabled = false; }
+      }
+      toast('Đã lưu ' + saved.size + '/' + rows.length + ' mục.' +
+        (saved.size < rows.length ? ' Dòng chưa lưu vẫn ở bảng duyệt.' : ''),
+        saved.size === rows.length ? 'success' : 'error');
     };
 
     // Tab 4: Calendar controls
@@ -1718,6 +1857,14 @@
     document.getElementById('btn-add-fixed-event').onclick = () => openFixedEventModal();
 
     document.getElementById('btn-generate-proposal').onclick = async () => {
+      const s = parseStrictTime24(document.getElementById('inp-win-start').value);
+      const e = parseStrictTime24(document.getElementById('inp-win-end').value);
+      if (s === null || e === null) {
+        return toast('Vui lòng nhập khung giờ học hợp lệ dạng 24h HH:MM (ví dụ 08:00 và 22:00).', 'error');
+      }
+      if (e <= s) {
+        return toast(WINDOW_ORDER_ERROR, 'error');
+      }
       const win = readStudyWindowFromSidebar();
       const days = Number(document.getElementById('inp-plan-days').value || 14);
       const res = await apiPost('/api/op', { op: 'schedule_preview', study_window: win, planning_days: days });
@@ -1773,10 +1920,19 @@
       const el = ev.target.closest('.cal-event[draggable="true"]');
       if (!el) return;
       const ss = (state.data?.schedule?.study_sessions || []).find(x => x.id === el.dataset.evId);
-      if (!ss) return;
-      state.draggingSession = ss;
+      if (!ss || ss.is_locked || ss.status !== 'Planned') {
+        ev.preventDefault();
+        return;
+      }
+      state.draggingSession = {
+        session: ss,
+        dataset: state.data.dataset,
+        offsetY: ev.clientY - el.getBoundingClientRect().top,
+      };
+      ev.dataTransfer.effectAllowed = 'move';
       ev.dataTransfer.setData('text/plain', ss.id);
     });
+    calVp.addEventListener('dragend', () => { state.draggingSession = null; });
     calVp.addEventListener('dragover', (ev) => {
       if (state.draggingSession && ev.target.closest('[data-day-col]')) ev.preventDefault();
     });
@@ -1784,11 +1940,13 @@
       const col = ev.target.closest('[data-day-col]');
       if (!col || !state.draggingSession) return;
       ev.preventDefault();
-      const ss = state.draggingSession;
+      const drag = state.draggingSession;
       state.draggingSession = null;
+      if (drag.dataset !== state.data?.dataset) return;
+      const ss = drag.session;
       const durationSec = ss.end_utc_seconds - ss.start_utc_seconds;
       const rect = col.getBoundingClientRect();
-      const relY = Math.max(0, ev.clientY - rect.top);
+      const relY = Math.max(0, ev.clientY - rect.top - drag.offsetY);
       const minsFromStart = Math.round(((relY / PX_PER_HOUR) * 60) / 30) * 30;
       const startMins = HOUR_START * 60 + minsFromStart;
       const newStart = vnDateToUtcSec(col.dataset.dayCol, minsToTimeInput(startMins));
@@ -1856,9 +2014,21 @@
           dependencies: [],
         });
       }
+      const wiStart = parseStrictTime24(document.getElementById('wi-win-start').value);
+      const wiEnd = parseStrictTime24(document.getElementById('wi-win-end').value);
+      const box = document.getElementById('whatif-result');
+      if (wiStart === null || wiEnd === null) {
+        toast('Vui lòng nhập giờ rảnh hợp lệ theo định dạng 24h HH:MM (ví dụ 18:00 và 22:00).', 'error');
+        return;
+      }
+      if (wiEnd <= wiStart) {
+        toast(WINDOW_ORDER_ERROR, 'error');
+        box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(WINDOW_ORDER_ERROR)}</div>`;
+        return;
+      }
       const win = {
-        start_minutes: timeInputToMins(document.getElementById('wi-win-start').value, 1080),
-        end_minutes: timeInputToMins(document.getElementById('wi-win-end').value, 1320),
+        start_minutes: wiStart,
+        end_minutes: wiEnd,
         utc_offset_minutes: 420,
         max_daily_study_minutes: document.getElementById('wi-max-daily').value ? Number(document.getElementById('wi-max-daily').value) : null,
       };
@@ -1870,7 +2040,6 @@
         simulate_missed_session_id: simMissed,
         planning_days: 14,
       });
-      const box = document.getElementById('whatif-result');
       if (!res.ok) {
         box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(friendlyError(res.error, res.error_code))}</div>`;
         return;

@@ -4,6 +4,7 @@
 #include "../models/TaskRepository.h"
 #include "ScheduleProposalStore.h"
 
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string_view>
@@ -20,7 +21,8 @@ public:
         std::filesystem::path defaultOutputPath = "schedule_output.ics",
         std::shared_ptr<ITool> webSearchTool = nullptr,
         std::shared_ptr<const ScheduleProposalStore> proposalStore = nullptr,
-        std::shared_ptr<const ITaskRepository> taskRepository = nullptr
+        std::shared_ptr<const ITaskRepository> taskRepository = nullptr,
+        std::chrono::minutes displayUtcOffset = std::chrono::hours{7}
     );
 
     [[nodiscard]] std::string_view name() const noexcept override;
@@ -32,6 +34,7 @@ private:
     std::shared_ptr<ITool> webSearchTool_;
     std::shared_ptr<const ScheduleProposalStore> proposalStore_;
     std::shared_ptr<const ITaskRepository> taskRepository_;
+    std::chrono::minutes displayUtcOffset_{std::chrono::hours{7}};
 };
 
 using IcsExporterTool = ICSExporterTool;

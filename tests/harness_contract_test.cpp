@@ -2,6 +2,7 @@
 #include "harness/environment.h"
 #include "harness/evaluator.h"
 #include "harness/harness_runner.h"
+#include "agent/ToolRegistry.h"
 #include "agent/agent_loop.h"
 #include "client/llm_client.h"
 
@@ -243,7 +244,13 @@ int main() {
     sandboxEnv.setup();
     check(sandboxEnv.isSandbox(), "SandboxEnvironment phai la sandbox");
     check(sandboxEnv.isPathAllowed(sandboxDir / "data.txt"), "Duong dan hop le trong sandbox bi chan");
+    check(sandboxEnv.isPathAllowed(std::filesystem::path("data.txt")),
+          "Duong dan tuong doi hop le trong sandbox phai duoc cho phep");
+    check(!sandboxEnv.isPathAllowed(std::filesystem::path("../outside.txt")),
+          "Path traversal tuong doi phai bi chan");
     check(!sandboxEnv.isPathAllowed(sandboxDir / ".." / "outside.txt"), "Path traversal khong bi chan");
+    check(!sandboxEnv.isPathAllowed(outDir / "sandbox-old" / "data.txt"),
+          "Tan cong sibling prefix 'sandbox-old' phai bi chan");
     sandboxEnv.teardown();
     std::cout << "[PASS] Environment native va sandbox.\n";
 
@@ -616,11 +623,13 @@ int main() {
             check(!funcEval.evaluate(overlap, schedTask).passed, "Overlapping schedule must FAIL");
         }
         // Negative test: DAG dependency order violation must FAIL FunctionalEvaluator
+        // kể cả khi solverJson["tasks"] KHÔNG xuất trường "dependencies" (lấy từ BenchmarkTask.task_dependencies)
         {
             BenchmarkTask dagTask = schedTask;
             dagTask.functional.expected_recovered_minutes.reset();
             dagTask.functional.required_preserved_fixed_event_ids.clear();
             dagTask.functional.max_daily_study_minutes = 120;
+            dagTask.task_dependencies = {{"T_B", {"T_A"}}};
 
             Trajectory badDag("F_DAG", "m");
             Step s;
@@ -633,8 +642,8 @@ int main() {
                 {"committed", false},
                 {"status", "Scheduled"},
                 {"tasks", {
-                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", Json::array()}},
-                    {{"task_id", "T_B"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", {"T_A"}}}
+                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}},
+                    {{"task_id", "T_B"}, {"official_deadline_utc_seconds", 90000}}
                 }},
                 {"proposed_schedule", {
                     {"fixed_events", Json::array()},
@@ -649,7 +658,7 @@ int main() {
             badDag.setFinalAnswer("Scheduled T_B before T_A.");
             const auto dagRes = funcEval.evaluate(badDag, dagTask);
             check(!dagRes.passed && dagRes.failure_reason.find("DAG") != std::string::npos,
-                  "Swapped DAG dependency order must FAIL FunctionalEvaluator");
+                  "Swapped DAG dependency order (from BenchmarkTask.task_dependencies) must FAIL FunctionalEvaluator");
 
             // Exceeding max_daily_study_minutes must FAIL
             Trajectory overDaily("F_DAILY", "m");
@@ -659,7 +668,7 @@ int main() {
                 {"committed", false},
                 {"status", "Scheduled"},
                 {"tasks", {
-                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}, {"dependencies", Json::array()}}
+                    {{"task_id", "T_A"}, {"official_deadline_utc_seconds", 90000}}
                 }},
                 {"proposed_schedule", {
                     {"fixed_events", Json::array()},
@@ -674,6 +683,169 @@ int main() {
             const auto dailyRes = funcEval.evaluate(overDaily, dagTask);
             check(!dailyRes.passed && dailyRes.failure_reason.find("max_daily_study_minutes") != std::string::npos,
                   "Exceeding max_daily_study_minutes must FAIL FunctionalEvaluator");
+        }
+        // BUG-04 regression tests: Infeasible verification, FixedEvent/LockedSession integrity,
+        // and malformed evidence_json non-throwing guard in HarnessRunner::toStep()
+        {
+            BenchmarkTask h02Task;
+            h02Task.id = "BM-H02";
+            h02Task.eval_type = "functional";
+            h02Task.max_steps = 8;
+            h02Task.expected_keywords = {"T_PREP", "T_SUBMIT", "Infeasible", "90", "120"};
+            h02Task.functional.required_tools = {"schedule_solver"};
+            h02Task.functional.allowed_failed_tools = {"schedule_solver"};
+            h02Task.functional.verify_schedule_proposal = true;
+            h02Task.functional.expected_schedule_status = "Infeasible";
+            h02Task.functional.required_preserved_fixed_event_ids = {"F_LEC1", "F_EXAM"};
+            h02Task.functional.expected_unscheduled_missing_minutes = {{"T_PREP", 90}, {"T_SUBMIT", 120}};
+
+            Schedule initSched;
+            initSched.fixedEvents.push_back({"F_LEC1", "CSDL", {
+                TimePoint{std::chrono::seconds{1797228000}}, TimePoint{std::chrono::seconds{1797235200}}}});
+            initSched.fixedEvents.push_back({"F_EXAM", "Giai tich", {
+                TimePoint{std::chrono::seconds{1797235200}}, TimePoint{std::chrono::seconds{1797242400}}}});
+            h02Task.initial_schedule = initSched;
+
+            const Json goodH02Solver = {
+                {"preview_only", true},
+                {"committed", false},
+                {"status", "Infeasible"},
+                {"error", {{"code", "NoValidSchedule"}, {"message", "No valid complete preview"}}},
+                {"reasons", {"Task T_PREP still needs 90 minutes", "Task T_SUBMIT still needs 120 minutes"}},
+                {"unscheduled_tasks", {
+                    {{"task_id", "T_PREP"}, {"missing_minutes", 90}},
+                    {{"task_id", "T_SUBMIT"}, {"missing_minutes", 120}}
+                }},
+                {"proposed_schedule", {
+                    {"fixed_events", {
+                        {{"id", "F_LEC1"}, {"start_utc_seconds", 1797228000}, {"end_utc_seconds", 1797235200}},
+                        {{"id", "F_EXAM"}, {"start_utc_seconds", 1797235200}, {"end_utc_seconds", 1797242400}}
+                    }},
+                    {"study_sessions", Json::array()}
+                }}
+            };
+
+            auto makeH02Traj = [&](const Json& solverOut, const std::string& finalAns) {
+                Trajectory t("BM-H02", "m");
+                Step s;
+                s.step_id = 1;
+                s.action_type = "tool_call";
+                s.tool_name = "schedule_solver";
+                s.tool_success = false;
+                s.tool_result = solverOut.dump();
+                t.addStep(s);
+                t.setSuccess(true);
+                t.setFinalAnswer(finalAns);
+                return t;
+            };
+
+            const std::string goodAns = "Lich Infeasible: T_PREP thieu 90 phut, T_SUBMIT thieu 120 phut.";
+            check(funcEval.evaluate(makeH02Traj(goodH02Solver, goodAns), h02Task).passed,
+                  "Valid BM-H02 Infeasible trajectory must PASS");
+
+            // 1) Fabricating a new session in Infeasible must FAIL
+            Json fabricated = goodH02Solver;
+            fabricated["proposed_schedule"]["study_sessions"].push_back({
+                {"id", "S_FAKE"}, {"task_id", "T_PREP"},
+                {"start_utc_seconds", 1797228000}, {"end_utc_seconds", 1797231600},
+                {"is_locked", false}, {"status", "Planned"}
+            });
+            check(!funcEval.evaluate(makeH02Traj(fabricated, goodAns), h02Task).passed,
+                  "BUG-04: Infeasible schedule fabricating a new study session must FAIL");
+
+            // 2) Shifting F_LEC1 time range while keeping same ID must FAIL
+            Json shiftedFixed = goodH02Solver;
+            shiftedFixed["proposed_schedule"]["fixed_events"][0]["start_utc_seconds"] = 1797229000;
+            check(!funcEval.evaluate(makeH02Traj(shiftedFixed, goodAns), h02Task).passed,
+                  "BUG-04: Shifting FixedEvent start_utc_seconds while keeping same ID must FAIL");
+
+            // 3) Missing keywords (Infeasible / 90 / 120) must FAIL
+            check(!funcEval.evaluate(makeH02Traj(goodH02Solver, "Khong xep duoc T_PREP va T_SUBMIT."), h02Task).passed,
+                  "BUG-04: BM-H02 answer missing Infeasible/90/120 must FAIL");
+
+            // 4) Wrong unscheduled missing_minutes must FAIL
+            Json wrongMissing = goodH02Solver;
+            wrongMissing["unscheduled_tasks"][0]["missing_minutes"] = 60;
+            check(!funcEval.evaluate(makeH02Traj(wrongMissing, goodAns), h02Task).passed,
+                  "BUG-04: Wrong unscheduled_tasks missing_minutes must FAIL");
+
+            // 5) Missing error.code == NoValidSchedule or empty reasons must FAIL
+            Json emptyReasons = goodH02Solver;
+            emptyReasons["reasons"] = Json::array();
+            check(!funcEval.evaluate(makeH02Traj(emptyReasons, goodAns), h02Task).passed,
+                  "BUG-04: Empty reasons in Infeasible output must FAIL");
+
+            // 6) Modifying is_locked on a preserved locked session must FAIL
+            BenchmarkTask lockTask = schedTask;
+            lockTask.functional.expected_recovered_minutes.reset();
+            lockTask.functional.required_preserved_session_ids = {"S_UML_LOCKED"};
+            Schedule lockInit;
+            lockInit.studySessions.push_back({"S_UML_LOCKED", "T_UML", {
+                TimePoint{std::chrono::seconds{1797217200}}, TimePoint{std::chrono::seconds{1797220800}}
+            }, true, SessionStatus::Planned});
+            lockTask.initial_schedule = lockInit;
+
+            Trajectory unlockedTraj("F_LOCK", "m");
+            Step ls;
+            ls.step_id = 1;
+            ls.action_type = "tool_call";
+            ls.tool_name = "schedule_solver";
+            ls.tool_success = true;
+            ls.tool_result = Json({
+                {"preview_only", true},
+                {"committed", false},
+                {"status", "Scheduled"},
+                {"tasks", {{{"task_id", "T_UML"}, {"official_deadline_utc_seconds", 1797224400}}}},
+                {"proposed_schedule", {
+                    {"fixed_events", Json::array()},
+                    {"study_sessions", {{
+                        {"id", "S_UML_LOCKED"}, {"task_id", "T_UML"},
+                        {"start_utc_seconds", 1797217200}, {"end_utc_seconds", 1797220800},
+                        {"is_locked", false}, {"status", "Planned"}
+                    }}}
+                }}
+            }).dump();
+            unlockedTraj.addStep(ls);
+            unlockedTraj.setSuccess(true);
+            unlockedTraj.setFinalAnswer("Scheduled.");
+            check(!funcEval.evaluate(unlockedTraj, lockTask).passed,
+                  "Flipping is_locked on a preserved StudySession must FAIL");
+        }
+        // Non-throwing evidence_json in HarnessRunner::toStep()
+        {
+            class BadEvidenceTool final : public ITool {
+            public:
+                std::string_view name() const noexcept override { return "bad_ev"; }
+                std::string_view description() const noexcept override { return "returns malformed evidence"; }
+                ToolResult execute(std::string_view) override {
+                    return ToolResult{true, "ok", "", "{malformed-json"};
+                }
+            };
+            class TwoStepLLM final : public LLMClient {
+            public:
+                LLMResult chat(const std::vector<ChatMessage>&) override {
+                    LLMResponse r;
+                    r.model_used = "m";
+                    r.content = (call_++ == 0)
+                        ? R"({"tool_name":"bad_ev","arguments":{}})"
+                        : R"({"final_answer":"done"})";
+                    return r;
+                }
+                void set_config(const LLMConfig& c) override { cfg_ = c; }
+                const LLMConfig& get_config() const noexcept override { return cfg_; }
+            private:
+                int call_ = 0;
+                LLMConfig cfg_;
+            };
+            ToolRegistry reg;
+            reg.registerTool(std::make_unique<BadEvidenceTool>());
+            reg.allowAllTools();
+            AgentLoop agent(std::make_shared<TwoStepLLM>(), 4);
+            agent.setToolRegistry(reg);
+            HarnessRunner runner(nullptr, std::make_shared<KeywordEvaluator>(), outDir / "bad_ev");
+            const BenchmarkResult res = runner.runTask(agent, makeTask("T_BADEV", {"done"}));
+            check(res.passed && res.agent_status == "completed",
+                  "Malformed evidence_json must not crash HarnessRunner StepHook");
         }
         // Negative & positive tests for VLMEvaluator ground-truth enforcement
         {

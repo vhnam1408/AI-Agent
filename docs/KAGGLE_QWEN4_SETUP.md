@@ -8,8 +8,8 @@ Tài liệu này chốt cấu hình chuẩn của **Task T09** để cả nhóm 
 
 ## 1. Link Notebook Kaggle Sạch & Hướng dẫn 4 Bước Copy & Edit (Gửi Cả Nhóm)
 
-- **Link Notebook Kaggle Qwen4 sạch (đã Clear All Outputs, 0 output ngrok cũ):**  
-  https://www.kaggle.com/code/jassminvo211/ai-agent-ngrok
+- **Link Notebook Kaggle Qwen4 sạch (đã Clear All Outputs, 0 output ngrok cũ — bản đang hoạt động mới nhất):**
+  https://www.kaggle.com/code/jassminvolynct/notebookf1e7d7b7a5
 
 Mỗi thành viên thực hiện đúng **4 bước** sau trên tài khoản Kaggle cá nhân của mình:
 
@@ -45,6 +45,7 @@ Remove-Variable sec
 
 # 3. Trỏ CURL_CA_BUNDLE tới tệp chứng chỉ CA hợp lệ (dành cho MSYS2 UCRT64 libcurl trên Windows)
 $CaCandidates = @(
+    "C:\msys64\ucrt64\etc\ssl\certs\ca-bundle.crt",
     "C:\msys64\ucrt64\ssl\certs\ca-bundle.crt",
     "C:\msys64\usr\ssl\certs\ca-bundle.crt",
     "C:\Program Files\Git\mingw64\etc\ssl\certs\ca-bundle.crt"

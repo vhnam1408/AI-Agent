@@ -1,0 +1,94 @@
+---
+title: EduSchedule-Agent | Component Diagram — Kiến trúc lập lịch
+config:
+  theme: base
+  themeVariables:
+    fontFamily: "Segoe UI, Arial, sans-serif"
+    fontSize: "17px"
+    lineColor: "#334155"
+    primaryTextColor: "#172033"
+  flowchart:
+    curve: basis
+    nodeSpacing: 34
+    rankSpacing: 54
+    htmlLabels: true
+    padding: 16
+---
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"Segoe UI, Arial, sans-serif","fontSize":"17px","lineColor":"#334155","edgeLabelBackground":"#ffffff"},"flowchart":{"curve":"basis","nodeSpacing":30,"rankSpacing":45,"htmlLabels":true,"padding":15,"useMaxWidth":false}}}%%
+flowchart TB
+    %% Snapshot: main 6d5ac49; T09. Arrows point from consumer to dependency, not data flow.
+    %% A runtime tool invocation goes via ITool. No compile dependency from registry to concrete adapters.
+    %% RecoveryPlanner is a logical responsibility, NOT an independent class.
+    subgraph UI["1 · UI / CLI"]
+        direction LR
+        WEB["<b>Web UI + HTTP bridge</b><br/>ui/static/app.js<br/>ui/server.py"]
+        ENTRY["<b>CLI / API · composition root</b><br/>src/main.cpp<br/>src/agent/api_cli.cpp<br/>src/agent/agent_cli.cpp<br/>src/agent/schedule_cli.cpp"]
+        WEB -->|"ai_agent.exe --api"| ENTRY
+    end
+
+    subgraph AGENT["2 · Agent Core"]
+        direction LR
+        LOOP["<b>AgentLoop</b><br/>SkillLoader · LoopDetector<br/>include/agent/agent_loop.h<br/>src/agent/agent_loop.cpp<br/>src/agent/SkillLoader.*"]
+        REG["<b>ToolRegistry</b><br/>src/agent/ToolRegistry.h<br/>src/agent/tool_registry.cpp"]
+        LLM["<b>LLMClient / OllamaClient</b><br/>include/client/llm_client.h<br/>src/client/ollama_client.cpp<br/>Local / Kaggle remote"]
+        LOOP --> REG
+        LOOP --> LLM
+    end
+
+    subgraph DOMAIN["3 · Scheduler / Validator / Recovery / ICS"]
+        direction TB
+        ADAPTER["<b>Tool adapters</b><br/>ScheduleSolverTool · ConflictCheckerTool<br/>ICSExporterTool<br/>src/tools/ScheduleSolverTool.*<br/>src/tools/ConflictCheckerTool.*<br/>src/tools/ics_exporter_tool.*"]
+        CONTRACT["<b>«interface» ITool / ToolResult</b><br/>src/agent/Tool.h"]
+        SCHED["<b>Scheduler + RecoveryPlanner¹ (vai trò)</b><br/>createProposal / createRecoveryProposal<br/>src/scheduler/scheduler.*<br/>Task / Schedule / StudySession<br/>src/models/domain_types.h<br/>src/tools/Task_domain.h"]
+        VALID["<b>ConstraintValidator</b><br/>src/scheduler/constraint_validator.*"]
+        PRIORITY["<b>PriorityStrategy</b><br/>src/scheduler/priority_strategy.*"]
+        STORE["<b>ScheduleProposalStore</b><br/>src/tools/ScheduleProposalStore.h<br/>Bản đề xuất trong bộ nhớ"]
+        ICS["<b>ICS output</b><br/>Tạo tệp .ics (RFC 5545)<br/>src/tools/ics_exporter_tool.cpp"]
+        ADAPTER -. "hiện thực" .-> CONTRACT
+        ADAPTER -->|"Solver"| SCHED
+        ADAPTER -->|"Checker"| VALID
+        ADAPTER -->|"preview / export"| STORE
+        ADAPTER -->|"Exporter"| ICS
+        SCHED --> VALID
+        SCHED --> PRIORITY
+    end
+
+    subgraph SUPPORT["4 · SQLite & Harness"]
+        direction LR
+        HARNESS["<b>Benchmark / Harness</b><br/>benchmark/run_eval.cpp<br/>benchmark/tasks.json<br/>src/harness/harness_runner.h<br/>src/harness/evaluator.h<br/>src/harness/trajectory.*"]
+        REPO["<b>«interface» ITaskRepository</b><br/>src/models/TaskRepository.h"]
+        SQLITE["<b>SqliteTaskRepository / SQLite</b><br/>src/models/sqlite_task_repository.*<br/>Lưu task, lịch và deadline"]
+        SQLITE -. "hiện thực" .-> REPO
+    end
+
+    ENTRY -->|"chat / agent"| LOOP
+    ENTRY -->|"lắp ghép tool / API offline"| ADAPTER
+    ENTRY -->|"khởi tạo SQLite / lưu lịch"| SQLITE
+    REG -->|"gọi qua giao diện"| CONTRACT
+    REG -->|"repository interface"| REPO
+    ADAPTER -->|"metadata task khi xuất ICS"| REPO
+    HARNESS -->|"quan sát qua StepHook"| LOOP
+    HARNESS -->|"đăng ký tool thật"| ADAPTER
+    HARNESS -->|"repo thử nghiệm riêng"| REPO
+
+    %% Harness depends on AgentLoop/StepHook; AgentLoop has no dependency on Harness.
+    %% Scheduler/Validator use domain types (src/models/Task.h, src/models/domain_types.h,
+    %% src/tools/Task_domain.h) rather than AgentLoop, LLM, or SQLite.
+    %% UI server may invoke run_eval.exe separately for benchmark; not the Agent execution path.
+    %% ¹ RecoveryPlanner = Scheduler::createRecoveryProposal() (scheduler.cpp, scheduler.h).
+    %% A --> B: A uses B. Dashed arrows = interface implementation.
+
+    classDef ui fill:#eff6ff,stroke:#2563eb,color:#172033,stroke-width:1.6px;
+    classDef agent fill:#f5f3ff,stroke:#7c3aed,color:#172033,stroke-width:1.6px;
+    classDef domain fill:#ecfdf5,stroke:#059669,color:#172033,stroke-width:1.6px;
+    classDef support fill:#fffbeb,stroke:#b45309,color:#172033,stroke-width:1.6px;
+    classDef contract fill:#ffffff,stroke:#475569,color:#172033,stroke-width:1.6px,stroke-dasharray:5 3;
+    class WEB,ENTRY ui;
+    class LOOP,REG,LLM agent;
+    class ADAPTER,SCHED,VALID,PRIORITY,STORE,ICS domain;
+    class HARNESS,SQLITE support;
+    class CONTRACT,REPO contract;
+    style UI fill:#f8fbff,stroke:#93b7f3,stroke-width:2px
+    style AGENT fill:#faf8ff,stroke:#c4b5fd,stroke-width:2px
+    style DOMAIN fill:#f4fdf8,stroke:#86d9b1,stroke-width:2px
+    style SUPPORT fill:#fffdf5,stroke:#f2c777,stroke-width:2px

@@ -1,0 +1,8 @@
+PASS move cross-day, preserve duration, reject overlap/window/deadline/resize, durable SQLite
+PASS lock/unlock and move, persisted
+PASS status changes and non-Planned move rejection
+PASS reversed/equal window rejected by preview, What-if, settings and commit without DB writes
+PASS dataset separation and persisted limits
+PASS BUG-04 seed/reseed: 7 fixed-clock cases (00:00, 12:48, 19:00, 20:29, 20:30, 20:31, 23:59)
+PASS BUG-04 explicit future Missed and past Planned remain unchanged on reopen/time advance
+PASS BUG-04 Adaptive Recovery 90 minutes, preview read-only, commit/reopen, locked and missed retained, primary unchanged

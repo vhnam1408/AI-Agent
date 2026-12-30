@@ -1,6 +1,6 @@
 {
   "schema_version": "2.0",
-  "description": "Bo 10 benchmark chinh thuc EduSchedule-Agent (4 Easy, 4 Medium, 2 Hard) voi tieu chi kiem chung tat dinh.",
+  "description": "Bo 11 benchmark chinh thuc EduSchedule-Agent (4 Easy, 5 Medium, 2 Hard) voi tieu chi kiem chung tat dinh.",
   "tasks": [
     {
       "id": "BM-S01",
@@ -326,7 +326,31 @@
       "expected_keywords": ["S_CODE_MISSED", "90"],
       "max_steps": 8,
       "setup": {
-        "fixture_file": "benchmark/r13/bm_h01_recovery.json"
+        "fixture_file": "benchmark/r13/bm_h01_recovery.json",
+        "tasks": [
+          {
+            "id": "T_UML",
+            "title": "Thiết kế UML",
+            "course_id": "CSC10003",
+            "estimated_minutes": 60,
+            "remaining_minutes": 60,
+            "deadline_utc_seconds": 1797224400,
+            "priority": "High",
+            "status": "InProgress",
+            "dependencies": []
+          },
+          {
+            "id": "T_CODE",
+            "title": "Cài đặt Hệ thống",
+            "course_id": "CSC10003",
+            "estimated_minutes": 150,
+            "remaining_minutes": 90,
+            "deadline_utc_seconds": 1797238800,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": ["T_UML"]
+          }
+        ]
       },
       "functional": {
         "required_tools": ["schedule_solver", "conflict_checker"],
@@ -351,16 +375,45 @@
       "eval_type": "functional",
       "eval_script": "deterministic:bm_h02_infeasible_schedule",
       "fixture": "benchmark/r13/bm_h02_infeasible.json",
-      "expected_keywords": ["T_PREP", "T_SUBMIT"],
+      "expected_keywords": ["T_PREP", "T_SUBMIT", "Infeasible", "90", "120"],
       "max_steps": 8,
       "setup": {
-        "fixture_file": "benchmark/r13/bm_h02_infeasible.json"
+        "fixture_file": "benchmark/r13/bm_h02_infeasible.json",
+        "tasks": [
+          {
+            "id": "T_PREP",
+            "title": "Chuẩn bị Dữ liệu",
+            "course_id": "CSC10004",
+            "estimated_minutes": 90,
+            "remaining_minutes": 90,
+            "deadline_utc_seconds": 1797238800,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": []
+          },
+          {
+            "id": "T_SUBMIT",
+            "title": "Tổng hợp Cuối kỳ",
+            "course_id": "CSC10004",
+            "estimated_minutes": 120,
+            "remaining_minutes": 120,
+            "deadline_utc_seconds": 1797242400,
+            "priority": "High",
+            "status": "Todo",
+            "dependencies": ["T_PREP"]
+          }
+        ]
       },
       "functional": {
         "required_tools": ["schedule_solver"],
         "allowed_failed_tools": ["schedule_solver"],
+        "verify_schedule_proposal": true,
         "expected_schedule_status": "Infeasible",
         "required_preserved_fixed_event_ids": ["F_LEC1", "F_EXAM"],
+        "expected_unscheduled_missing_minutes": {
+          "T_PREP": 90,
+          "T_SUBMIT": 120
+        },
         "tool_result_checks": [
           {
             "tool_name": "schedule_solver",

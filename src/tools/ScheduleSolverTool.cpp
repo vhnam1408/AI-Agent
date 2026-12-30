@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <optional>
 #include <utility>
 
@@ -14,6 +15,21 @@ using Json = nlohmann::json;
 auto utcSeconds(TimePoint point) {
     return std::chrono::duration_cast<std::chrono::seconds>(
         point.time_since_epoch()).count();
+}
+
+std::string formatLocalUtcPlus7(TimePoint point) {
+    const auto localSec = std::chrono::sys_seconds{
+        std::chrono::duration_cast<std::chrono::seconds>(point.time_since_epoch())
+        + std::chrono::hours{7}};
+    const auto dayPoint = std::chrono::floor<std::chrono::days>(localSec);
+    const std::chrono::year_month_day ymd{dayPoint};
+    const std::chrono::hh_mm_ss<std::chrono::seconds> tod{localSec - dayPoint};
+    return std::format("{:04d}-{:02d}-{:02d} {:02d}:{:02d}+07:00",
+                       static_cast<int>(ymd.year()),
+                       static_cast<unsigned>(ymd.month()),
+                       static_cast<unsigned>(ymd.day()),
+                       tod.hours().count(),
+                       tod.minutes().count());
 }
 
 const char* statusName(SchedulingStatus status) {
@@ -57,6 +73,50 @@ Json serializeSchedule(const Schedule& schedule) {
     return output;
 }
 
+Json buildLocalTimeSummary(const Schedule& schedule,
+                           const std::vector<Task>& tasks,
+                           TimePoint now,
+                           TimePoint planningEnd) {
+    Json fixed = Json::array();
+    for (const auto& event : schedule.fixedEvents) {
+        fixed.push_back({
+            {"id", event.id},
+            {"title", event.title},
+            {"start", formatLocalUtcPlus7(event.time.start)},
+            {"end", formatLocalUtcPlus7(event.time.end)}
+        });
+    }
+    Json sessions = Json::array();
+    for (const auto& session : schedule.studySessions) {
+        sessions.push_back({
+            {"id", session.id},
+            {"task_id", session.taskId},
+            {"status", sessionStatusName(session.status)},
+            {"is_locked", session.isLocked},
+            {"start", formatLocalUtcPlus7(session.time.start)},
+            {"end", formatLocalUtcPlus7(session.time.end)}
+        });
+    }
+    Json deadlines = Json::array();
+    for (const auto& task : tasks) {
+        deadlines.push_back({
+            {"task_id", task.id},
+            {"official_deadline", task.deadline.has_value()
+                ? Json(formatLocalUtcPlus7(*task.deadline)) : Json(nullptr)}
+        });
+    }
+    return Json{
+        {"timezone", "UTC+07:00"},
+        {"planning_window", {
+            {"start", formatLocalUtcPlus7(now)},
+            {"end", formatLocalUtcPlus7(planningEnd)}
+        }},
+        {"fixed_events", std::move(fixed)},
+        {"study_sessions", std::move(sessions)},
+        {"task_deadlines", std::move(deadlines)}
+    };
+}
+
 Json serializePreview(const SchedulingResult& result,
                       const std::vector<Task>& tasks,
                       TimePoint now, TimePoint planningEnd,
@@ -71,6 +131,8 @@ Json serializePreview(const SchedulingResult& result,
         {"planning_window", {{"start_utc_seconds", utcSeconds(now)},
                              {"end_utc_seconds", utcSeconds(planningEnd)}}},
         {"proposed_schedule", serializeSchedule(result.proposedSchedule)},
+        {"local_time_summary_utc_plus_7",
+         buildLocalTimeSummary(result.proposedSchedule, tasks, now, planningEnd)},
         {"tasks", Json::array()}, {"unscheduled_tasks", Json::array()},
         {"reasons", result.reasons}, {"error", nullptr}
     };
@@ -149,9 +211,11 @@ std::string_view ScheduleSolverTool::name() const noexcept {
 }
 
 std::string_view ScheduleSolverTool::description() const noexcept {
-    return "Preview scheduling from the loaded tasks and current schedule. Arguments: {} "
-           "or {\"operation\":\"recovery_preview\",\"missed_session_id\":\"ID\"}. "
-           "Run conflict_checker after a successful preview. Preview never commits changes.";
+    return "Preview scheduling or adaptive recovery from the loaded tasks, fixed events, and study sessions. "
+           "Arguments: {\"operation\":\"preview\"} or {\"operation\":\"recovery_preview\",\"missed_session_id\":\"ID\"}. "
+           "Fixed events and study sessions are already loaded inside this tool — do NOT call exec or memory_search to look them up. "
+           "Run conflict_checker ONLY after a Scheduled/PartiallyScheduled preview; if status is Infeasible, do NOT call conflict_checker. "
+           "Always report times using local_time_summary_utc_plus_7 (UTC+07:00) verbatim. Preview never commits changes.";
 }
 
 ToolResult ScheduleSolverTool::execute(std::string_view input) {

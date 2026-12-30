@@ -32,6 +32,11 @@ TimePoint makeUtcTime(int year, unsigned month, unsigned day, int hour, int minu
 int main() {
     std::print("=== BAT DAU KIEM THU TASK-16: TRAJECTORY JSON & RFC 5545 ICS EXPORTER ===\n");
 
+    std::error_code ec;
+    const auto tempDir = std::filesystem::temp_directory_path() / "eduschedule_trajectory_ics_test";
+    std::filesystem::remove_all(tempDir, ec);
+    std::filesystem::create_directories(tempDir, ec);
+
     // 1. Kiểm thử Step & Trajectory xuất JSON và lưu file (trajectory.cpp)
     Trajectory traj("task_16_demo", "qwen3.5:9b");
 
@@ -46,6 +51,17 @@ int main() {
     step1.tokens_used = 145;
     step1.latency_ms = 230;
     traj.addStep(step1);
+
+    // Kiểm tra vision_tokens không phải số nguyên (null/string) không gây crash
+    {
+        Trajectory badVisionTraj("vision_guard", "mock");
+        Step badStep;
+        badStep.step_id = 1;
+        badStep.action_type = "tool_call";
+        badStep.evidence = nlohmann::json{{"vision_tokens", nullptr}};
+        badVisionTraj.addStep(badStep);
+        check(!badVisionTraj.totalTokens().has_value(), "vision_tokens null khong duoc tinh la token");
+    }
 
     Step step2;
     step2.step_id = 2;
@@ -68,11 +84,11 @@ int main() {
     check(jsonOut["steps"].size() == 2, "Sai so luong steps trong Trajectory JSON");
     check(jsonOut["steps"][0]["action"]["tool"] == "schedule_solver", "Sai ten tool trong Step 1");
 
-    const std::filesystem::path tempJsonPath = "test_trajectory_task16.json";
+    const std::filesystem::path tempJsonPath = tempDir / "test_trajectory_task16.json";
     const auto jsonSaved = traj.saveToFile(tempJsonPath);
     check(jsonSaved.has_value(), "Khong the luu file JSON tam");
     check(std::filesystem::exists(tempJsonPath), "File JSON tam khong ton tai");
-    std::filesystem::remove(tempJsonPath);
+    std::filesystem::remove(tempJsonPath, ec);
     std::print("[PASS] trajectory.cpp xuat JSON va luu file chinh xac.\n");
 
     // 2. Tạo danh sách 3 khung giờ học giả lập (Mock TimeSlot) theo đúng yêu cầu TASK-16
@@ -122,7 +138,7 @@ int main() {
         IcsExporter::formatUtcTimestamp(fixedStamp) == "20261030T150000Z",
         "Dinh dang UTC timestamp sai");
 
-    const std::filesystem::path sampleIcsPath = "sample.ics";
+    const std::filesystem::path sampleIcsPath = tempDir / "sample.ics";
     const bool icsSaved = IcsExporter::saveToFile(sampleIcsPath, mockEvents, fixedStamp);
     check(icsSaved, "IcsExporter::saveToFile that bai");
     check(std::filesystem::exists(sampleIcsPath), "File sample.ics khong ton tai tren o dia");
@@ -155,9 +171,15 @@ int main() {
     check(content.find("\r\r\n") == std::string::npos, "Loi lap ky tu CR (\\r\\r\\n)");
     check(content.ends_with("END:VCALENDAR\r\n"), "Thieu END:VCALENDAR");
 
-    std::print(
-        "[PASS] Xuat file {} chuan RFC 5545 bang std::format & std::print thanh cong!\n",
-        std::filesystem::absolute(sampleIcsPath).string());
+    // 3. Kiểm chứng xuất file .ics ra đường dẫn thư mục tiếng Việt có dấu UTF-8 trên Windows
+    const auto utf8Dir = tempDir / std::filesystem::path(u8"Lịch học Tiếng Việt — kiểm thử");
+    const auto utf8IcsPath = utf8Dir / std::filesystem::path(u8"thời_khóa_biểu.ics");
+    check(IcsExporter::saveToFile(utf8IcsPath, mockEvents, fixedStamp),
+          "IcsExporter::saveToFile phai ho tro duong dan tieng Viet UTF-8");
+    check(std::filesystem::exists(utf8IcsPath), "File .ics tai duong dan UTF-8 khong ton tai");
+
+    std::filesystem::remove_all(tempDir, ec);
+    std::print("[PASS] Xuat file .ics chuan RFC 5545 & duong dan tieng Viet UTF-8 thanh cong (da don dep thu muc tam)!\n");
     std::print("=== TAT CA TEST TASK-16 DA VUOT QUA [100% PASS] ===\n");
     return 0;
 }

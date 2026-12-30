@@ -1,0 +1,52 @@
+{
+  "baseline": "4c49301",
+  "url": "http://127.0.0.1:18770",
+  "pid": 22860,
+  "runtime": "ui/runtime_data/bug04-acceptance-20261230-132724",
+  "health": {
+    "ok": true,
+    "service": "EduSchedule-Agent Web UI",
+    "cpp_binary": "ai_agent.exe",
+    "sha256_short": "e1ea52408619ebc4",
+    "dataset": "demo_recovery",
+    "backend": "offline"
+  },
+  "binary_sha256_short_expected": "e1ea52408619ebc4",
+  "now_vn": "2026-12-30T13:27:25+07:00",
+  "sessions": [
+    {
+      "end_utc_seconds": 1798551000,
+      "id": "S_CODE_MISSED",
+      "is_locked": false,
+      "start_utc_seconds": 1798545600,
+      "status": "Missed",
+      "task_id": "T_CODE",
+      "start_vn": "2026-12-29T19:00:00+07:00",
+      "end_vn": "2026-12-29T20:30:00+07:00"
+    },
+    {
+      "end_utc_seconds": 1798695000,
+      "id": "S_UML_LOCKED",
+      "is_locked": true,
+      "start_utc_seconds": 1798689600,
+      "status": "Planned",
+      "task_id": "T_UML",
+      "start_vn": "2026-12-31T11:00:00+07:00",
+      "end_vn": "2026-12-31T12:30:00+07:00"
+    }
+  ],
+  "static": {
+    "/": "a0e6e25cdfea536478d6493029db685cbbde79f18dd1e1909f6ab8f818501492",
+    "/app.js": "068c7424cdcc12e79e4eb58250987cdf233aa20012f84cabf01327948ce55464",
+    "/styles.css": "20be219f9eb02b19ea29724a63d365be85c0e098b628fc8540540240665c29c0"
+  },
+  "live_restart_health": {
+    "ok": true,
+    "service": "EduSchedule-Agent Web UI",
+    "cpp_binary": "ai_agent.exe",
+    "sha256_short": "e1ea52408619ebc4",
+    "dataset": "demo_recovery",
+    "backend": "offline"
+  },
+  "live_restart_verified": true
+}

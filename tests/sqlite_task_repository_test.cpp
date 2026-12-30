@@ -142,6 +142,14 @@ int main() {
         schedule.studySessions.push_back({"S1", t1.id, moved});
         check(repo.saveConfirmedScheduleAtomic(schedule, {{"S1", "missed"}}), "Save recovery link");
         check(repo.saveConfirmedScheduleAtomic(schedule), "Replace schedule and retain recovery link");
+        // Thay thế S1 bằng một phiên học mới (khác khung giờ) không truyền recoveryLinks -> không kế thừa nhầm link cũ
+        Schedule reusedIdSchedule = schedule;
+        reusedIdSchedule.studySessions.front().time = TimeSlot{moved.end, moved.end + std::chrono::hours{1}};
+        check(repo.saveConfirmedScheduleAtomic(reusedIdSchedule), "Replace S1 with new time slot");
+        check(repo.loadRecoveryLinks().empty(),
+              "Khong duoc ke thua nham recovered_from_session_id khi trung session_id nhung khac phien");
+        // Khôi phục lại schedule gốc kèm recovery link để kiểm tra bước đọc lại bên dưới
+        check(repo.saveConfirmedScheduleAtomic(schedule, {{"S1", "missed"}}), "Restore recovery link");
         schedule.fixedEvents.clear();
         schedule.studySessions.push_back({"S2", "unknown", original});
         check(!repo.saveConfirmedScheduleAtomic(schedule), "Rollback on missing task");

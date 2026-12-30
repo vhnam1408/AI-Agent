@@ -177,7 +177,7 @@ class AppRuntime:
             "model": self._active_model(),
             "supports_tools": False,
             "supports_vision": False,
-            "message": "Chế độ Ngoại tuyến (Offline). Nhấn Kiểm tra kết nối khi bật Ollama/Kaggle.",
+            "message": "Chế độ Ngoại tuyến (Offline). Nhấn Kiểm tra kết nối khi bật Ollama hoặc Colab.",
         }
         self.shutdown_token = secrets.token_hex(16)
         self.server_ref: ThreadingHTTPServer | None = None
@@ -197,6 +197,19 @@ class AppRuntime:
             return os.environ.get("EDUSCHEDULE_API_BASE_URL", "")
         return ""
 
+    def _vision_llm_override(self) -> dict | None:
+        vision_url = os.environ.get("EDUSCHEDULE_VISION_BASE_URL", "").strip()
+        if not vision_url:
+            return None
+        vision_model = os.environ.get("EDUSCHEDULE_VISION_MODEL", "qwen3.8:27b").strip() or "qwen3.8:27b"
+        backend = "local_ollama" if vision_url.startswith(("http://127.0.0.1", "http://localhost")) else "kaggle_remote"
+        return {
+            "backend": backend,
+            "url": vision_url,
+            "model": vision_model,
+            "timeout_ms": 300000,
+        }
+
     def db_path_for(self, dataset: str | None = None) -> pathlib.Path:
         ds = dataset or self.dataset
         if ds == "demo_scheduling":
@@ -205,7 +218,7 @@ class AppRuntime:
             return self.data_dir / "demo_recovery.db"
         return self.data_dir / "primary.db"
 
-    def _cpp_env(self) -> dict[str, str]:
+    def _cpp_env(self, target_backend: str | None = None) -> dict[str, str]:
         env = dict(os.environ)
         msys_bin = r"C:\msys64\ucrt64\bin"
         if os.name == "nt" and os.path.isdir(msys_bin):
@@ -214,13 +227,14 @@ class AppRuntime:
         if ca:
             env["CURL_CA_BUNDLE"] = ca
         env["EDUSCHEDULE_REPO_ROOT"] = str(REPO_ROOT)
-        env["EDUSCHEDULE_BACKEND"] = self.backend_mode
-        if self.backend_mode == "local_ollama":
+        eff_backend = target_backend or self.backend_mode
+        env["EDUSCHEDULE_BACKEND"] = eff_backend
+        if eff_backend == "local_ollama":
             env["EDUSCHEDULE_API_BASE_URL"] = self._active_url()
             env["EDUSCHEDULE_MODEL"] = self._active_model()
             env.pop("EDUSCHEDULE_API_USERNAME", None)
             env.pop("EDUSCHEDULE_API_PASSWORD", None)
-        elif self.backend_mode == "offline":
+        elif eff_backend == "offline":
             env.pop("EDUSCHEDULE_API_USERNAME", None)
             env.pop("EDUSCHEDULE_API_PASSWORD", None)
         return env
@@ -253,7 +267,7 @@ class AppRuntime:
                 errors="replace",
                 timeout=timeout_sec,
                 cwd=str(REPO_ROOT),
-                env=self._cpp_env(),
+                env=self._cpp_env(req.get("llm", {}).get("backend")),
             )
             stdout = (proc.stdout or "").strip()
             if not stdout:
@@ -278,7 +292,7 @@ class AppRuntime:
             data = dict(data)
             data["error"] = (
                 "Đang ở chế độ Ngoại tuyến (Offline). Hệ thống không giả lập câu trả lời AI; "
-                "vui lòng chuyển sang Local Ollama hoặc Kaggle Qwen4 để sử dụng Trợ lý AI / Trích xuất tự động."
+                "vui lòng chuyển sang Local Ollama hoặc Qwen4 trực tuyến để sử dụng Trợ lý AI / Trích xuất tự động."
             )
         return data
 
@@ -309,7 +323,7 @@ class AppRuntime:
             local_model = str(body.get("local_model", os.environ.get("EDUSCHEDULE_LOCAL_MODEL", "qwen2.5:7b"))).strip() or "qwen2.5:7b"
 
             if backend == "kaggle_remote" and kaggle_url and not kaggle_url.startswith("https://"):
-                raise ValueError("Kaggle Remote URL bắt buộc bắt đầu bằng https:// (không tắt TLS).")
+                raise ValueError("URL máy chủ bắt buộc bắt đầu bằng https:// (không tắt TLS).")
             if local_url and not (local_url.startswith("http://127.0.0.1") or local_url.startswith("http://localhost")):
                 raise ValueError("Local Ollama chỉ cho phép localhost / 127.0.0.1.")
 
@@ -565,6 +579,18 @@ def make_handler(rt: AppRuntime):
 
                 if path == "/api/chat":
                     goal = str(body.get("goal", "")).strip()
+                    chat = {"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))}
+                    if body.get("image_path") or body.get("has_image"):
+                        name = str(body.get("image_path", ""))
+                        if body.get("search_web") or not re.fullmatch(r"[a-f0-9]{8}_[A-Za-z0-9._-]+", name):
+                            return self._send_json({"ok": False, "error": "Ảnh đính kèm không hợp lệ."}, 400)
+                        image = (rt.uploads_dir / name).resolve()
+                        if (image.parent != rt.uploads_dir.resolve() or image.suffix.lower() not in ALLOWED_IMAGE_EXT
+                                or not image.is_file() or image.stat().st_size > MAX_UPLOAD_BYTES):
+                            return self._send_json({"ok": False, "error": "Hãy tải lại ảnh PNG hoặc JPEG."}, 400)
+                        if not rt.last_probe.get("supports_vision"):
+                            return self._send_json({"ok": False, "error": "Hãy kiểm tra kết nối với model hỗ trợ ảnh."}, 400)
+                        chat["image_path"] = str(image)
                     if not goal:
                         return self._send_json({"ok": False, "error": "Vui lòng nhập nội dung câu hỏi."}, 400)
                     with rt.lock:
@@ -572,7 +598,7 @@ def make_handler(rt: AppRuntime):
                     if body.get("search_web") is True:
                         res = rt.call_cpp_api({"op": "web_search", "query": goal}, timeout_sec=15)
                     else:
-                        res = rt.call_cpp_api({"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))})
+                        res = rt.call_cpp_api(chat, timeout_sec=300 if "image_path" in chat else 180)
                     with rt.lock:
                         rt.last_monitor = {
                             "backend": res.get("backend", rt.backend_mode),
@@ -633,7 +659,11 @@ def make_handler(rt: AppRuntime):
                             return self._send_json({"ok": False, "error": "Tệp ảnh PNG/JPEG không hợp lệ."}, 400)
                         saved.write_bytes(raw)
                         if body.get("extract", False):
-                            res = rt.call_cpp_api({"op": "extract_image", "image_path": str(saved)})
+                            extract_payload = {"op": "extract_image", "image_path": str(saved)}
+                            vision_override = rt._vision_llm_override()
+                            if vision_override is not None:
+                                extract_payload["llm"] = vision_override
+                            res = rt.call_cpp_api(extract_payload, timeout_sec=300)
                             res["uploaded_path"] = safe_name
                             res["dimensions"] = {"width": dims[0], "height": dims[1]}
                             return self._send_json(res)

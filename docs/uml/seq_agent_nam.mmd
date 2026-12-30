@@ -1,0 +1,79 @@
+%% U01 - UML Sequence Diagram: Luong xu ly 1 yeu cau Agent & Web UI (tag v1.0-demo)
+%% Doi chieu 100% ma nguon: ui/server.py, src/agent/api_cli.cpp, src/agent/agent_loop.cpp,
+%% src/agent/loop_detector.cpp, src/agent/tool_registry.cpp, src/agent/SkillLoader.cpp,
+%% src/client/ollama_client.cpp
+
+sequenceDiagram
+    autonumber
+    actor User as Nguoi dung<br/>(Web UI / CLI)
+    participant Server as WebUIServer<br/>(ui/server.py)
+    participant ApiCli as ApiCli<br/>(api_cli.cpp)
+    participant Agent as AgentLoop<br/>(Template Method)
+    participant Skills as SkillLoader<br/>(SkillLoader.cpp)
+    participant Client as OllamaClient<br/>(ollama_client.cpp)
+    participant Detector as LoopDetector<br/>(loop_detector.cpp)
+    participant Registry as ToolRegistry<br/>(Default-Deny)
+
+    User->>Server: POST /api/chat {goal, max_steps}
+    Server->>ApiCli: ai_agent.exe --api {op:"agent_chat"}
+    ApiCli->>Registry: registerTool(13 tools) & allowAllTools()
+    ApiCli->>Agent: configure(Auto, Registry, SkillLoader, StepHook)
+    ApiCli->>Agent: run(user_goal)
+
+    rect rgb(38, 46, 61)
+        Note over Agent,Client: 1. Khoi tao & Kiem tra nang luc (Template Method: onStart)
+        Agent->>Client: query_capabilities() (/api/show)
+        alt Loi ket noi / Timeout / TLS
+            Client-->>Agent: unexpected(LLMError)
+            Agent->>Agent: fallback JsonContent
+        else Ho tro Native Tool Calling
+            Client-->>Agent: ModelCapabilities {tools: true}
+            Agent->>Agent: active_tool_mode_ = NativeTools
+        end
+        Agent->>Skills: selectSkills(user_goal)
+        Skills-->>Agent: relevant Skills (per-run, no leak)
+        Agent->>Agent: buildSystemPrompt(user_goal)
+    end
+
+    loop step = 1 .. max_steps_ (Observe -> Think -> Act -> Report)
+        Agent->>Agent: observe() & think()
+        alt NativeTools mode
+            Agent->>Client: chat_with_native_tools(history_, specs)
+        else JsonContent mode
+            Agent->>Client: chat(history_)
+        end
+
+        alt Nhanh bao loi mang / HTTP / LLMError
+            Client-->>Agent: unexpected(LLMError)
+            Agent->>Agent: reportStep(LLMError)
+            Agent-->>ApiCli: finish(AgentStatus::LLMError)
+            ApiCli-->>Server: JSON {ok:false, stop_reason:"llm_error", events}
+            Server-->>User: Bao loi mang ro rang (khong tra du lieu gia)
+        else LLM tra quyet dinh hop le
+            Client-->>Agent: ToolCallAction / FinalAnswerAction
+
+            alt FinalAnswerAction (isTerminal == true)
+                Agent->>Agent: onFinished(answer) & reportStep(Completed)
+                Agent-->>ApiCli: finish(AgentStatus::Completed, answer)
+                ApiCli-->>Server: JSON {ok:true, answer, events, proposal}
+                Server-->>User: Hien thi cau tra loi & Chi tiet ky thuat
+            else ToolCallAction (goi cong cu)
+                Agent->>Detector: recordAndCheck(canonicalSignature)
+                alt Nhanh dung lap (A-A-A / A-B-A-B -> HardStop)
+                    Detector-->>Agent: LoopCheckResult {HardStop}
+                    Agent->>Agent: reportStep(LoopDetected)
+                    Agent-->>ApiCli: finish(AgentStatus::LoopDetected)
+                    ApiCli-->>Server: JSON {ok:false, stop_reason:"loop_detected"}
+                    Server-->>User: Canh bao da dung vong lap an toan
+                else Hop le (None / SoftWarning)
+                    Detector-->>Agent: LoopCheckResult {None / SoftWarning}
+                    Agent->>Registry: act() -> execute(tool_name, args)
+                    Registry->>Registry: isToolAllowed() & Sandbox
+                    Registry-->>Agent: ToolResult {success, message}
+                    Agent->>Agent: reportStep(StepEvent -> StepHook)
+                end
+            end
+        end
+    end
+
+    Note over Agent,ApiCli: Het max_steps_ chua co FinalAnswer -> finish(AgentStatus::MaxStepsReached)

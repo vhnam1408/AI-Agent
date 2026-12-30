@@ -57,7 +57,13 @@ ExecTool::ExecTool(std::shared_ptr<const IEnvironment> environment)
 std::string_view ExecTool::name() const noexcept { return "exec"; }
 
 std::string_view ExecTool::description() const noexcept {
-    return "Runs allowlisted sandbox operations: workspace_info or list_files.";
+    return "Runs allowlisted sandbox workspace filesystem operations only (workspace_info or list_files). "
+           "Requires {\"command\":\"workspace_info\"} or {\"command\":\"list_files\",\"path\":\".\"}. "
+           "Do NOT use for scheduling, tasks, or memory.";
+}
+
+std::string_view ExecTool::schema() const noexcept {
+    return R"({"type":"object","properties":{"command":{"type":"string","enum":["workspace_info","list_files"]},"path":{"type":"string"}},"required":["command"]})";
 }
 
 ToolResult ExecTool::execute(std::string_view input) {

@@ -1,0 +1,24 @@
+[1/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/models/Task.cpp" for CXX dependencies
+[2/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/models/TaskRepository.cpp" for CXX dependencies
+[3/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/agent_contract_test.cpp" for CXX dependencies
+[4/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/agent_foundation_test.cpp" for CXX dependencies
+[5/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/harness/trajectory.cpp" for CXX dependencies
+[6/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/task025/agent_loop_test.cpp" for CXX dependencies
+[7/24] Generating CXX dyndep file CMakeFiles/agent_contract_test.dir/CXX.dd
+[8/24] Generating CXX dyndep file CMakeFiles/agent_foundation_test.dir/CXX.dd
+[9/24] Generating CXX dyndep file CMakeFiles/task025_test.dir/CXX.dd
+[10/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/tests/ollama_client_smoke_test.cpp" for CXX dependencies
+[11/24] Scanning "D:/Visual studio code sources/HCMUS/OOP_Project_AI/AI-Agent/build/t11-v2-work/source-w01/src/client/ollama_client.cpp" for CXX dependencies
+[12/24] Generating CXX dyndep file CMakeFiles/ollama_client_smoke_test.dir/CXX.dd
+[13/24] Building CXX object CMakeFiles/agent_foundation_test.dir/src/models/Task.cpp.obj
+[14/24] Building CXX object CMakeFiles/agent_foundation_test.dir/src/models/TaskRepository.cpp.obj
+[15/24] Building CXX object CMakeFiles/agent_contract_test.dir/tests/agent_contract_test.cpp.obj
+[16/24] Building CXX object CMakeFiles/ollama_client_smoke_test.dir/tests/ollama_client_smoke_test.cpp.obj
+[17/24] Building CXX object CMakeFiles/agent_foundation_test.dir/tests/agent_foundation_test.cpp.obj
+[18/24] Linking CXX executable agent_contract_test.exe
+[19/24] Building CXX object CMakeFiles/task025_test.dir/src/harness/trajectory.cpp.obj
+[20/24] Linking CXX executable agent_foundation_test.exe
+[21/24] Building CXX object CMakeFiles/task025_test.dir/tests/task025/agent_loop_test.cpp.obj
+[22/24] Linking CXX executable task025_test.exe
+[23/24] Building CXX object CMakeFiles/ollama_client_smoke_test.dir/src/client/ollama_client.cpp.obj
+[24/24] Linking CXX executable ollama_client_smoke_test.exe

@@ -1,5 +1,7 @@
 # R10 — Tích hợp tool miền vào Registry
 
+> **M8 · 13/12/2026** — Các đoạn BEFORE/AFTER mô tả mốc R10. CLI --agent hiện đăng ký thêm ICS Exporter, dùng chung ProposalStore với Solver và Checker. R19-01 đã qua HTTP mock với Tool thật. Chưa nghiệm thu Kaggle. Xem [R19](R19.md).
+
 ## A. Tổng quan
 
 - **Yêu cầu:** Lookup / Solver / Checker qua Agent và Registry, có nguồn đối chiếu, I/O, test nghiệp vụ thật và lịch trước/sau. R10 chọn đủ ba loại và dùng lại cách chia sẻ proposal của R11.

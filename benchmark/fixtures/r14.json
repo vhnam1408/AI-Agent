@@ -1,0 +1,67 @@
+[
+  {
+    "id": "task_001",
+    "difficulty": "easy",
+    "category": "compute",
+    "description": "Tính 15 * 17 và lưu kết quả vào file result.txt",
+    "instruction": "Tính 15 nhân 17 bằng calculator. Lưu kết quả vào file result.txt.",
+    "eval_type": "functional",
+    "eval_script": "test -f result.txt && grep -q 255 result.txt",
+    "expected_keywords": ["255"],
+    "oracle": {
+      "required_tools": ["calculator", "write_file"],
+      "expected_file": "result.txt",
+      "expected_file_contains": ["255"],
+      "expected_answer_contains": ["255"]
+    },
+    "max_steps": 6
+  },
+  {
+    "id": "task_002",
+    "difficulty": "easy",
+    "category": "read",
+    "description": "Đọc đề cương mẫu syllabus_oop.txt và trích xuất mã môn học cùng số tín chỉ",
+    "instruction": "Đọc file syllabus_oop.txt trong workspace và cho biết mã môn học và số tín chỉ.",
+    "eval_type": "keyword",
+    "eval_script": "",
+    "expected_keywords": ["CSC10003", "4"],
+    "oracle": {
+      "required_tools": ["read_file"],
+      "seed_file": "syllabus_oop.txt",
+      "expected_answer_contains": ["CSC10003", "4"]
+    },
+    "max_steps": 5
+  },
+  {
+    "id": "task_003",
+    "difficulty": "easy",
+    "category": "write",
+    "description": "Ghi kế hoạch ôn tập môn CSC10003 vào file study_plan.txt",
+    "instruction": "Tạo file study_plan.txt trong workspace với nội dung gồm mã môn CSC10003 và mục tiêu ôn tập OOP.",
+    "eval_type": "functional",
+    "eval_script": "test -f study_plan.txt && grep -q CSC10003 study_plan.txt",
+    "expected_keywords": ["study_plan.txt", "CSC10003"],
+    "oracle": {
+      "required_tools": ["write_file"],
+      "expected_file": "study_plan.txt",
+      "expected_file_contains": ["CSC10003"],
+      "expected_answer_contains": ["study_plan.txt"]
+    },
+    "max_steps": 5
+  },
+  {
+    "id": "task_004",
+    "difficulty": "easy",
+    "category": "time",
+    "description": "Tính thời lượng học hiệu chỉnh với hệ số bù 1.25 cho tổng thời gian gốc 240 phút",
+    "instruction": "Dùng calculator với hàm adjusted_minutes(240, 1.25) để tính thời lượng học cần thiết (phút).",
+    "eval_type": "keyword",
+    "eval_script": "",
+    "expected_keywords": ["300"],
+    "oracle": {
+      "required_tools": ["calculator"],
+      "expected_answer_contains": ["300"]
+    },
+    "max_steps": 5
+  }
+]

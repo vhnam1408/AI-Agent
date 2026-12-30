@@ -1,0 +1,5 @@
+PASS move cross-day, preserve duration, reject overlap/window/deadline/resize, durable SQLite
+PASS lock/unlock and move, persisted
+PASS status changes and non-Planned move rejection
+PASS reversed/equal window rejected by preview, What-if, settings and commit without DB writes
+PASS dataset separation and persisted limits
