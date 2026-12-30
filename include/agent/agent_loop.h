@@ -122,6 +122,7 @@ public:
     // max_steps đếm lượt Observe/Think, tối đa một quyết định và một act mỗi lượt.
     // Tool ở lượt cuối vẫn chạy; không bắt đầu lượt max_steps + 1.
     std::string run(std::string_view user_goal);
+    std::string runWithImages(std::string_view user_goal, std::vector<std::string> images);
 
     [[nodiscard]] const AgentRunResult& lastResult() const noexcept { return last_result_; }
     [[nodiscard]] const std::vector<ChatMessage>& history() const noexcept { return history_; }

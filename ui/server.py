@@ -177,7 +177,7 @@ class AppRuntime:
             "model": self._active_model(),
             "supports_tools": False,
             "supports_vision": False,
-            "message": "Chế độ Ngoại tuyến (Offline). Nhấn Kiểm tra kết nối khi bật Ollama/Kaggle.",
+            "message": "Chế độ Ngoại tuyến (Offline). Nhấn Kiểm tra kết nối khi bật Ollama hoặc Colab.",
         }
         self.shutdown_token = secrets.token_hex(16)
         self.server_ref: ThreadingHTTPServer | None = None
@@ -292,7 +292,7 @@ class AppRuntime:
             data = dict(data)
             data["error"] = (
                 "Đang ở chế độ Ngoại tuyến (Offline). Hệ thống không giả lập câu trả lời AI; "
-                "vui lòng chuyển sang Local Ollama hoặc Kaggle Qwen4 để sử dụng Trợ lý AI / Trích xuất tự động."
+                "vui lòng chuyển sang Local Ollama hoặc Qwen4 trực tuyến để sử dụng Trợ lý AI / Trích xuất tự động."
             )
         return data
 
@@ -323,7 +323,7 @@ class AppRuntime:
             local_model = str(body.get("local_model", os.environ.get("EDUSCHEDULE_LOCAL_MODEL", "qwen2.5:7b"))).strip() or "qwen2.5:7b"
 
             if backend == "kaggle_remote" and kaggle_url and not kaggle_url.startswith("https://"):
-                raise ValueError("Kaggle Remote URL bắt buộc bắt đầu bằng https:// (không tắt TLS).")
+                raise ValueError("URL máy chủ bắt buộc bắt đầu bằng https:// (không tắt TLS).")
             if local_url and not (local_url.startswith("http://127.0.0.1") or local_url.startswith("http://localhost")):
                 raise ValueError("Local Ollama chỉ cho phép localhost / 127.0.0.1.")
 
@@ -579,18 +579,18 @@ def make_handler(rt: AppRuntime):
 
                 if path == "/api/chat":
                     goal = str(body.get("goal", "")).strip()
-                    if body.get("has_image") is True or body.get("image_path"):
-                        if not rt.last_probe.get("supports_vision", False):
-                            return self._send_json({
-                                "ok": False,
-                                "error_code": "VISION_UNSUPPORTED",
-                                "error": "Model Trợ lý AI hiện tại đang tắt Vision nên không thể đọc ảnh trong khung chat. Hãy dùng tab Nhiệm vụ & Trích xuất (có hỗ trợ Kaggle Vision) hoặc bật model hỗ trợ Vision.",
-                            }, 400)
-                        return self._send_json({
-                            "ok": False,
-                            "error_code": "CHAT_IMAGE_USE_EXTRACT_TAB",
-                            "error": "Khung Trợ lý AI chưa gửi trực tiếp ảnh vào vòng lặp gọi tool. Hãy dán/tải ảnh vào tab Nhiệm vụ & Trích xuất để trích xuất thời khóa biểu qua Kaggle Vision.",
-                        }, 400)
+                    chat = {"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))}
+                    if body.get("image_path") or body.get("has_image"):
+                        name = str(body.get("image_path", ""))
+                        if body.get("search_web") or not re.fullmatch(r"[a-f0-9]{8}_[A-Za-z0-9._-]+", name):
+                            return self._send_json({"ok": False, "error": "Ảnh đính kèm không hợp lệ."}, 400)
+                        image = (rt.uploads_dir / name).resolve()
+                        if (image.parent != rt.uploads_dir.resolve() or image.suffix.lower() not in ALLOWED_IMAGE_EXT
+                                or not image.is_file() or image.stat().st_size > MAX_UPLOAD_BYTES):
+                            return self._send_json({"ok": False, "error": "Hãy tải lại ảnh PNG hoặc JPEG."}, 400)
+                        if not rt.last_probe.get("supports_vision"):
+                            return self._send_json({"ok": False, "error": "Hãy kiểm tra kết nối với model hỗ trợ ảnh."}, 400)
+                        chat["image_path"] = str(image)
                     if not goal:
                         return self._send_json({"ok": False, "error": "Vui lòng nhập nội dung câu hỏi."}, 400)
                     with rt.lock:
@@ -598,7 +598,7 @@ def make_handler(rt: AppRuntime):
                     if body.get("search_web") is True:
                         res = rt.call_cpp_api({"op": "web_search", "query": goal}, timeout_sec=15)
                     else:
-                        res = rt.call_cpp_api({"op": "agent_chat", "goal": goal, "max_steps": int(body.get("max_steps", 8))})
+                        res = rt.call_cpp_api(chat, timeout_sec=300 if "image_path" in chat else 180)
                     with rt.lock:
                         rt.last_monitor = {
                             "backend": res.get("backend", rt.backend_mode),

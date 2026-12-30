@@ -54,7 +54,7 @@
   const BACKEND_LABELS = {
     offline: 'Chế độ ngoại tuyến',
     local_ollama: 'Trợ lý trên máy',
-    kaggle_remote: 'Qwen4 — Trợ lý trực tuyến',
+    kaggle_remote: 'Qwen4 — Colab / Remote',
   };
 
   const state = {
@@ -365,7 +365,7 @@
         });
         return await resp.json();
       } catch {
-        if (attempt === 1) return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
+        if (attempt === 1 || body.op === 'fixed_event_create') return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
         await new Promise(r => setTimeout(r, 150));
       }
     }
@@ -673,6 +673,22 @@
     renderExtractTable();
   }
 
+  function visionDetails(it) {
+    const text = (it.evidence || it.title || '').toLowerCase();
+    const day = text.match(/(?:thứ\s*|(?:^|\s)t)([2-7]|hai|ba|tư|năm|sáu|bảy)(?!\d)|chủ nhật|\bcn\b/u);
+    const names = ['hai','ba','tư','năm','sáu','bảy'];
+    const weekday = Number.isInteger(it.weekday) && it.weekday >= 2 && it.weekday <= 8 ? String(it.weekday) : !day ? '' : !day[1] ? '8' : String(Number(day[1]) || names.indexOf(day[1])+2);
+    const range = text.match(/(?:^|\D)([01]?\d|2[0-3])[:h]([0-5]\d)\s*(?:đến|[-–—])\s*([01]?\d|2[0-3])[:h]([0-5]\d)/u);
+    return { weekday,
+      start: range ? pad2(+range[1])+':'+range[2] : '',
+      end: range ? pad2(+range[3])+':'+range[4] : '' };
+  }
+
+  const weekdayOf = date => (new Date(date+'T00:00:00Z').getUTCDay() || 7) + 1;
+  function resetConfirmation() {
+    document.getElementById('chk-confirm-extract').checked = false;
+  }
+
   function renderExtractTable() {
     const tbody = document.getElementById('extract-tbody');
     if (!state.extractRows.length) {
@@ -688,13 +704,16 @@
             <option value="class" ${r.kind === 'class' ? 'selected' : ''}>Lịch cố định</option>
           </select>
         </td>
-        <td><input class="input" data-ex-field="course" value="${esc(r.course)}" placeholder="CSC10003" /></td>
-        <td><input class="input" data-ex-field="title" value="${esc(r.title)}" placeholder="Tên bài / Môn học" /></td>
-        <td><input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" aria-label="Ngày" />
+        <td><textarea class="input" rows="3" data-ex-field="course" aria-label="Môn học">${esc(r.course)}</textarea></td>
+        <td><textarea class="input" rows="3" data-ex-field="title" aria-label="Tiêu đề">${esc(r.title)}</textarea>
+          <div class="review-error small" role="status">${esc(r.error || '')}</div></td>
+        <td>${r.kind === 'class' ? '<select class="input" data-ex-field="weekday" aria-label="Thứ"><option value="">Chọn thứ</option>' +
+          [2,3,4,5,6,7,8].map(n => '<option value="'+n+'" '+(Number(r.weekday)===n?'selected':'')+'>'+(n===8?'Chủ nhật':'Thứ '+n)+'</option>').join('')+'</select>' : ''}
+          <input class="input" type="date" data-ex-field="date" value="${esc(r.date)}" aria-label="Ngày" />
           ${r.needsConfirmation ? '<div class="small pill-danger" role="status">Cần xác nhận ngày và giờ trước khi lưu.</div>' : ''}
         </td>
-        <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" /></td>
-        <td><input class="input" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" placeholder="HH:mm hoặc phút" /></td>
+        <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" aria-label="Giờ bắt đầu hoặc hạn" /></td>
+        <td><input class="input" type="${r.kind === 'class' ? 'time' : 'number'}" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" aria-label="Kết thúc hoặc phút" placeholder="Phút" /></td>
         <td><input class="input" data-ex-field="room" value="${esc(r.room)}" placeholder="Phòng / Ghi chú" /></td>
         <td><button class="btn btn-danger btn-xs" data-ex-del="${i}" aria-label="Xóa dòng">×</button></td>
       </tr>
@@ -1336,7 +1355,7 @@
             <select name="backend" class="input">
               <option value="offline" ${cfg.backend === 'offline' ? 'selected' : ''}>Chế độ ngoại tuyến</option>
               <option value="local_ollama" ${cfg.backend === 'local_ollama' ? 'selected' : ''}>Trợ lý trên máy</option>
-              <option value="kaggle_remote" ${cfg.backend === 'kaggle_remote' ? 'selected' : ''}>Qwen4 — Trợ lý trực tuyến</option>
+              <option value="kaggle_remote" ${cfg.backend === 'kaggle_remote' ? 'selected' : ''}>Qwen4 — Colab / Remote</option>
             </select>
           </div>
           <div class="form-row">
@@ -1421,18 +1440,10 @@
       await loadState(true);
     };
 
-    document.getElementById('chat-file-input').onchange = async (ev) => {
-      const file = ev.target.files?.[0];
+    const attachChatFile = async (file) => {
       if (!file) return;
-      const isImg = /\.(png|jpe?g)$/i.test(file.name) || (file.type || '').startsWith('image/');
-      if (isImg) {
-        ev.target.value = '';
-        if (!state.data?.probe?.supports_vision) {
-          toast('Model Trợ lý AI hiện tại đang tắt Vision nên không thể nhận ảnh. Hãy dán/tải ảnh tại tab Nhiệm vụ & Trích xuất (hỗ trợ Kaggle Vision).', 'error');
-        } else {
-          toast('Để trích xuất thời khóa biểu từ ảnh, hãy dán (Ctrl+V) hoặc tải ảnh tại tab Nhiệm vụ & Trích xuất.', 'info');
-        }
-        return;
+      if (file.type.startsWith('image/') && !state.data?.probe?.supports_vision) {
+        return toast('Hãy nhấn Kiểm tra kết nối với model hỗ trợ ảnh trước.', 'error');
       }
       const b64 = await fileToBase64(file);
       const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: false });
@@ -1442,15 +1453,17 @@
       pv.classList.remove('hidden');
       pv.innerHTML = `Đã đính kèm: <strong>${esc(file.name)}</strong> <button class="btn btn-ghost btn-xs" id="btn-rm-att">Gỡ</button>`;
       document.getElementById('btn-rm-att').onclick = () => { state.chatAttachment = null; pv.classList.add('hidden'); };
-      ev.target.value = '';
     };
-
-    document.getElementById('chat-input').addEventListener('paste', (ev) => {
-      const items = ev.clipboardData?.items || [];
-      const hasImg = Array.from(items).some(it => it.type && it.type.startsWith('image/'));
-      if (hasImg) {
+    document.getElementById('chat-file-input').onchange = ev => {
+      const file = ev.target.files[0];
+      ev.target.value = '';
+      return attachChatFile(file);
+    };
+    document.getElementById('chat-input').addEventListener('paste', ev => {
+      const image = Array.from(ev.clipboardData?.items || []).find(it => it.type.startsWith('image/'));
+      if (image) {
         ev.preventDefault();
-        toast('Khung Trợ lý AI không hỗ trợ dán ảnh trực tiếp khi model tắt Vision. Hãy chuyển sang tab Nhiệm vụ & Trích xuất và nhấn Ctrl+V để trích xuất ảnh.', 'error');
+        attachChatFile(image.getAsFile());
       }
     });
 
@@ -1465,11 +1478,9 @@
       ev.preventDefault();
       const inp = document.getElementById('chat-input');
       const webSearch = ev.submitter?.id === 'btn-web-search';
-      if (state.chatAttachment?.kind === 'image') {
-        toast('Model Trợ lý AI hiện không gửi ảnh trong khung chat. Hãy dùng tab Nhiệm vụ & Trích xuất để xử lý ảnh.', 'error');
-        return;
-      }
-      let goal = inp.value.trim();
+      const image_path = state.chatAttachment?.kind === 'image' ? state.chatAttachment.uploaded_path : undefined;
+      if (image_path && webSearch) return toast('Hãy gỡ ảnh trước khi tìm trên web.', 'error');
+      let goal = inp.value.trim() || (image_path ? 'Mô tả nội dung ảnh này.' : '');
       if (webSearch && !goal) goal = 'Binary search algorithm';
       if (!goal && state.chatAttachment?.text) goal = `Phân tích nội dung tệp ${state.chatAttachment.name}`;
       if (!goal) return;
@@ -1486,7 +1497,8 @@
       document.getElementById('chat-upload-preview').classList.add('hidden');
 
       try {
-        await apiPost('/api/chat', { goal, max_steps: 8, search_web: webSearch });
+        const reply = await apiPost('/api/chat', { goal, max_steps: 8, search_web: webSearch, image_path });
+        if (!reply.ok) toast(friendlyError(reply.error, reply.error_code), 'error');
       } finally {
         sendBtn.disabled = false;
         searchBtn.disabled = false;
@@ -1573,16 +1585,37 @@
       if (!tr) return;
       const idx = Number(tr.dataset.exIdx);
       const field = ev.target.dataset.exField;
-      if (field && state.extractRows[idx]) state.extractRows[idx][field] = ev.target.value;
+      const row = state.extractRows[idx];
+      if (!row || !field) return;
+      resetConfirmation();
+      if (field === 'kind' && (row.kind === 'class') !== (ev.target.value === 'class')) {
+        row.end_or_mins = '';
+        row.weekday = '';
+      }
+      row[field] = ev.target.value;
+      row.error = '';
+      tr.querySelector('.review-error').textContent = '';
+      if (field === 'kind') renderExtractTable();
+    };
+    document.getElementById('apply-week').onclick = () => {
+      const date = document.getElementById('review-week').value;
+      if (!date) return toast('Hãy chọn tuần học trước.', 'error');
+      for (const r of state.extractRows) {
+        if (r.kind === 'class' && r.weekday && !r.date) r.date = addDaysStr(getMondayStr(date), Number(r.weekday)-2);
+      }
+      resetConfirmation();
+      renderExtractTable();
     };
     document.getElementById('extract-tbody').onclick = (ev) => {
       const del = ev.target.closest('[data-ex-del]');
       if (!del) return;
+      resetConfirmation();
       state.extractRows.splice(Number(del.dataset.exDel), 1);
       renderExtractTable();
     };
 
     const appendExtractedItems = (items) => {
+      resetConfirmation();
       for (const it of (items || [])) {
         const needsConfirmation = it.needs_confirmation || it.deadline_utc_seconds == null;
         let date = needsConfirmation ? (it.local_date || '') : '';
@@ -1592,14 +1625,16 @@
           date = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
           st = `${pad2(p.hh)}:${pad2(p.mm)}`;
         }
+        const lesson = it.kind === 'class' ? visionDetails(it) : null;
         state.extractRows.push({
+          weekday: lesson?.weekday || '',
           kind: it.kind || 'assignment',
           course: it.course || '',
           title: it.title || it.evidence || '',
           date,
-          start_time: st,
+          start_time: lesson?.start || st,
           needsConfirmation,
-          end_or_mins: it.kind === 'class' ? '11:00' : '90',
+          end_or_mins: lesson ? lesson.end : '90',
           room: it.location || '',
         });
       }
@@ -1667,59 +1702,62 @@
       }
     });
 
-    document.getElementById('btn-commit-extract').onclick = async () => {
-      if (!document.getElementById('chk-confirm-extract').checked) {
-        return toast('Vui lòng đánh dấu ô xác nhận đã kiểm tra thông tin trước khi lưu.', 'error');
-      }
+    const commit = document.getElementById('btn-commit-extract');
+    commit.onclick = async () => {
+      if (commit.disabled) return;
+      if (!document.getElementById('chk-confirm-extract').checked)
+        return toast('Hãy kiểm tra và đánh dấu xác nhận trước khi lưu.', 'error');
       if (!state.extractRows.length) return toast('Bảng duyệt đang trống.', 'error');
-      if (state.extractRows.some(r => r.title.trim() && (!r.date || !r.start_time))) {
-        return toast('Hãy điền và xác nhận ngày, giờ cho từng mục có tiêu đề trước khi lưu.', 'error');
-      }
-      let saved = 0;
-      for (const r of state.extractRows) {
-        if (!r.title.trim()) continue;
+
+      const rows = [...state.extractRows];
+      const requests = rows.map(r => {
+        r.error = '';
+        const fail = msg => { r.error = msg; return null; };
+        if (!r.title.trim() || !r.date || !r.start_time) return fail('Thiếu tiêu đề, ngày hoặc giờ.');
+        const start = vnDateToUtcSec(r.date, r.start_time);
         if (r.kind === 'class') {
-          const startSec = vnDateToUtcSec(r.date, r.start_time);
-          const endTime = r.end_or_mins.includes(':') ? r.end_or_mins : minsToTimeInput(timeInputToMins(r.start_time, 480) + (Number(r.end_or_mins) || 90));
-          const endSec = vnDateToUtcSec(r.date, endTime);
-          const res = await apiPost('/api/op', {
-            op: 'fixed_event_create',
-            fixed_event: {
-              id: `FE_${Date.now()}_${saved}`,
-              title: `${r.course ? r.course + ' - ' : ''}${r.title}${r.room ? ' (' + r.room + ')' : ''}`,
-              start_utc_seconds: startSec,
-              end_utc_seconds: endSec,
-            },
-          });
-          if (res.ok) saved++;
-          else toast(friendlyError(res.error, res.error_code), 'error');
-        } else {
-          const dlSec = vnDateToUtcSec(r.date, r.start_time);
-          const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
-          const res = await apiPost('/api/op', {
-            op: 'task_create',
-            task: {
-              id: `EXT_${Date.now()}_${saved}`,
-              course_id: r.course.trim() || 'Chung',
-              title: r.title.trim(),
-              priority: r.kind === 'exam' ? 'High' : 'Mid',
-              status: 'Todo',
-              estimated_minutes: mins,
-              remaining_minutes: mins,
-              deadline_utc_seconds: dlSec,
-              dependencies: [],
-            },
-          });
-          if (res.ok) saved++;
-          else toast(friendlyError(res.error, res.error_code), 'error');
+          const course = r.course.trim();
+          const note = r.room.trim();
+          const title = r.title.trim() + (note ? ' (' + note + ')' : '');
+          if (r.weekday && Number(r.weekday) !== weekdayOf(r.date)) return fail('Thứ không khớp ngày.');
+          if (!r.end_or_mins || r.end_or_mins <= r.start_time) return fail('Giờ kết thúc phải sau giờ bắt đầu.');
+          const end = vnDateToUtcSec(r.date, r.end_or_mins);
+          const fullTitle = (course ? course + ' - ' : '') + title;
+          return {op:'fixed_event_create', fixed_event:{
+            id:'FE_'+crypto.randomUUID(), title:fullTitle, start_utc_seconds:start, end_utc_seconds:end
+          }};
         }
+        const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
+        return {op:'task_create',task:{
+          id:'EXT_'+crypto.randomUUID(), course_id:r.course.trim() || 'Chung', title:r.title.trim(),
+          priority:r.kind === 'exam' ? 'High' : 'Mid', status:'Todo',
+          estimated_minutes:mins, remaining_minutes:mins, deadline_utc_seconds:start, dependencies:[]
+        }};
+      });
+      resetConfirmation();
+      if (requests.includes(null)) {
+        renderExtractTable();
+        return toast('Chưa lưu. Hãy kiểm tra các dòng báo lỗi.', 'error');
       }
-      if (saved > 0) {
-        state.extractRows = [];
-        document.getElementById('chk-confirm-extract').checked = false;
-        toast(`Đã lưu ${saved} mục vào danh sách của bạn.`, 'success');
-        await loadState(true);
+      commit.disabled = true;
+      const table = document.getElementById('extract-tbody');
+      table.inert = true;
+      const saved = new Set();
+      try {
+        for (const [i, request] of requests.entries()) {
+          const res = await apiPost('/api/op', request);
+          if (res.ok) saved.add(rows[i]);
+          else rows[i].error = friendlyError(res.error, res.error_code);
+        }
+      } finally {
+        state.extractRows = state.extractRows.filter(r => !saved.has(r));
+        table.inert = false;
+        renderExtractTable();
+        try { await loadState(true); } finally { commit.disabled = false; }
       }
+      toast('Đã lưu ' + saved.size + '/' + rows.length + ' mục.' +
+        (saved.size < rows.length ? ' Dòng chưa lưu vẫn ở bảng duyệt.' : ''),
+        saved.size === rows.length ? 'success' : 'error');
     };
 
     // Tab 4: Calendar controls

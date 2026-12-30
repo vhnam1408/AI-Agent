@@ -533,6 +533,8 @@ LOCATION IN TEXT:
   LMS as a default. Keep the destination in this item's full evidence quotation.
 
 TIMETABLE IMAGE RULES:
+- For every grid cell follow its column vertically to the weekday header. Begin evidence
+  with that exact header (e.g. "Thứ 3 | [LT] ..."), even if date_text is null.
 - When images are attached alongside SOURCE_TEXT, inspect BOTH SOURCE_TEXT AND EVERY
   attached image. Never ignore an attached image just because SOURCE_TEXT has an event.
 - Include EVERY separate lesson/class row visible in an image as kind=class (or kind=exam

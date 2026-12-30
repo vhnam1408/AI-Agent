@@ -111,6 +111,10 @@ std::vector<NativeToolSpec> AgentLoop::collectNativeToolSpecs() const {
 
 // Template Method: lớp con tùy biến từng bước, còn thứ tự, reset và budget do run() giữ.
 std::string AgentLoop::run(std::string_view user_goal) {
+    return runWithImages(user_goal, {});
+}
+
+std::string AgentLoop::runWithImages(std::string_view user_goal, std::vector<std::string> images) {
     last_result_ = {};
     last_result_.status = AgentStatus::Running;
     history_.clear();
@@ -121,6 +125,11 @@ std::string AgentLoop::run(std::string_view user_goal) {
     native_call_seq_ = 0;
     active_tool_mode_ = resolveToolCallingMode();
     onStart(user_goal);
+    if (!images.empty()) {
+        if (history_.empty() || history_.back().role != "user")
+            throw std::logic_error("Image input requires a user message");
+        history_.back().base64_images = std::move(images);
+    }
     std::string observation = "Muc tieu: " + std::string(user_goal);
 
     int format_repairs_used = 0;

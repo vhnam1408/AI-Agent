@@ -492,3 +492,13 @@ html, body {
   .filter-bar, .form-grid-2 { grid-template-columns: 1fr; }
   .chat-composer { flex-direction: column; align-items: stretch; }
 }
+
+.review-week { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0; }
+.review-week input { width:auto; }
+#extract-tbody td { vertical-align:top; }
+#extract-tbody [data-ex-field=course] { min-width:135px; }
+#extract-tbody [data-ex-field=title] { min-width:210px; }
+#extract-tbody textarea { resize:vertical; line-height:1.4; }
+#extract-tbody [data-ex-field=room] { min-width:128px; }
+#extract-tbody [data-ex-field=date] { min-width:135px; }
+#extract-tbody .review-error { color:var(--red); white-space:normal; }
