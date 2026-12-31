@@ -128,29 +128,10 @@
             </div>
           </div>
 
-          <div class="stats-strip" role="region" aria-label="Thống kê nhanh">
-            <div class="stat-item">
-              <div class="stat-label">Tổng nhiệm vụ</div>
-              <div id="kpi-total-tasks" class="stat-value">0</div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-label">Chưa xong</div>
-              <div id="kpi-pending-tasks" class="stat-value stat-primary">0</div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-label">Buổi học</div>
-              <div id="kpi-confirmed-sessions" class="stat-value stat-green">0</div>
-            </div>
-            <div class="stat-item">
-              <div class="stat-label">Chờ duyệt</div>
-              <div id="kpi-pending-proposals" class="stat-value stat-orange">0</div>
-            </div>
-          </div>
-
           <div class="overview-board">
             <div class="card checklist-card">
               <div class="card-header">
-                <h2>Nhiệm vụ</h2>
+                <h2>Kế hoạch học tập</h2>
                 <div class="btn-group">
                   <button id="btn-checklist-add" class="btn btn-ghost btn-xs">+ Thêm</button>
                   <button class="btn btn-ghost btn-xs" data-goto-tab="tasks">Chi tiết</button>
@@ -158,6 +139,17 @@
               </div>
 
               <div id="overview-checklist" class="overview-checklist">
+                <div class="checklist-section" data-bucket="today">
+                  <div class="checklist-section-head">
+                    <span class="bucket-icon icon-today" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0" opacity="0.55"/></svg>
+                    </span>
+                    <span>Việc hôm nay</span>
+                    <span id="cnt-today" class="bucket-count">0</span>
+                  </div>
+                  <div id="checklist-today" class="check-list"></div>
+                </div>
+
                 <div class="checklist-section" data-bucket="missed">
                   <div class="checklist-section-head">
                     <span class="bucket-icon icon-missed" aria-hidden="true">
@@ -169,42 +161,20 @@
                   <div id="checklist-missed" class="check-list"></div>
                 </div>
 
-                <div class="checklist-section" data-bucket="today">
-                  <div class="checklist-section-head">
-                    <span class="bucket-icon icon-today" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 7c2-2 4-2 6 0s4 2 6 0 4-2 6 0" opacity="0.55"/></svg>
-                    </span>
-                    <span>Hôm nay</span>
-                    <span id="cnt-today" class="bucket-count">0</span>
-                  </div>
-                  <div id="checklist-today" class="check-list"></div>
-                </div>
-
                 <div class="checklist-section" data-bucket="upcoming">
                   <div class="checklist-section-head">
                     <span class="bucket-icon icon-upcoming" aria-hidden="true">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c-5 0-9 3.6-9 8.2 0 1.4.4 2.7 1.1 3.8L8.5 20h7l4.4-4c.7-1.1 1.1-2.4 1.1-3.8C21 7.6 17 4 12 4z"/><path d="M12 4v16M8.5 20L6.8 6.4M15.5 20l1.7-13.6" opacity="0.65"/></svg>
                     </span>
-                    <span>Sắp tới</span>
+                    <span>Hạn chót sắp tới</span>
                     <span id="cnt-upcoming" class="bucket-count">0</span>
                   </div>
                   <div id="checklist-upcoming" class="check-list"></div>
                 </div>
 
-                <details id="checklist-done-details" class="checklist-done-group hidden">
-                  <summary>Đã hoàn thành (<span id="cnt-done">0</span>)</summary>
-                  <div id="checklist-done" class="check-list"></div>
-                </details>
               </div>
             </div>
 
-            <div class="card sessions-card">
-              <div class="card-header">
-                <h2>Lịch học sắp tới</h2>
-                <button class="btn btn-ghost btn-xs" data-goto-tab="calendar">Mở lịch</button>
-              </div>
-              <div id="overview-sessions" class="minimal-list"></div>
-            </div>
           </div>
 
           <details class="card conn-accordion">
@@ -356,8 +326,8 @@
                 <div id="mini-calendar-grid" class="mini-cal-grid"></div>
               </div>
 
-              <div class="card">
-                <h3>Bộ lọc &amp; Chú thích</h3>
+              <details class="card calendar-options" open>
+                <summary>Bộ lọc &amp; Chú thích</summary>
                 <div class="legend-list">
                   <label class="legend-item"><input type="checkbox" class="cal-filter" value="fixed" checked /><span class="dot dot-blue"></span>Lịch cố định</label>
                   <label class="legend-item"><input type="checkbox" class="cal-filter" value="study" checked /><span class="dot dot-violet"></span>Tự học</label>
@@ -367,10 +337,10 @@
                   <label class="legend-item"><input type="checkbox" class="cal-filter" value="proposal" checked /><span class="dot dot-dashed"></span>Lịch đề xuất</label>
                   <label class="legend-item"><input type="checkbox" class="cal-filter" value="deadline" checked /><span class="dot dot-red"></span>Hạn chót</label>
                 </div>
-              </div>
+              </details>
 
-              <div class="card">
-                <h3>Lập lịch học tự động</h3>
+              <details class="card calendar-options">
+                <summary>Lập lịch học tự động</summary>
                 <div class="form-grid-2">
                   <div class="form-row">
                     <label for="inp-win-start">Bắt đầu (24h)</label>
@@ -391,12 +361,11 @@
                 </div>
                 <div class="btn-stack">
                   <button id="btn-generate-proposal" class="btn btn-primary">Tạo lịch đề xuất</button>
-                  <button id="btn-add-fixed-event" class="btn btn-outline btn-sm">+ Thêm lịch cố định</button>
                 </div>
-              </div>
+              </details>
 
-              <div class="card">
-                <h3>Xuất tệp lịch (.ics)</h3>
+              <details class="card calendar-options">
+                <summary>Xuất tệp lịch (.ics)</summary>
                 <div class="form-row">
                   <label for="sel-ics-scope">Phạm vi xuất</label>
                   <select id="sel-ics-scope" class="input">
@@ -407,7 +376,7 @@
                 </div>
                 <button id="btn-export-ics" class="btn btn-outline w-full">Xuất &amp; Tải tệp lịch (.ics)</button>
                 <div id="ics-result-note" class="muted small mt-8"></div>
-              </div>
+              </details>
             </aside>
 
             <div class="calendar-main">
@@ -433,6 +402,7 @@
                     <button id="cal-next" class="btn btn-ghost btn-sm" aria-label="Khoảng sau">&gt;</button>
                     <h2 id="cal-range-label" class="cal-title">—</h2>
                   </div>
+                  <button id="btn-add-fixed-event" class="btn btn-primary btn-sm">+ Tạo mới</button>
                   <div class="segmented" role="group" aria-label="Chế độ xem lịch">
                     <button class="seg-btn" data-cal-view="day">Ngày</button>
                     <button class="seg-btn active" data-cal-view="week">Tuần</button>

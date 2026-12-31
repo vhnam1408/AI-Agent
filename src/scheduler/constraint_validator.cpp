@@ -154,6 +154,23 @@ ValidationResult ConstraintValidator::validateStudySession(
         });
     }
 
+    if (studyWindow_.maxDailyStudyMinutes) {
+        const auto day = std::chrono::floor<std::chrono::days>(session.time.start + studyWindow_.utcOffset);
+        const auto dayStart = TimePoint{day.time_since_epoch()} - studyWindow_.utcOffset;
+        const auto dayEnd = dayStart + std::chrono::days{1};
+        auto total = session.time.end - session.time.start;
+        for (const auto& existing : occupiedSchedule.studySessions) {
+            if (existing.id == session.id || !occupiesTime(existing.status)) continue;
+            const auto a = std::max(existing.time.start, dayStart);
+            const auto b = std::min(existing.time.end, dayEnd);
+            if (a < b) total += b - a;
+        }
+        if (total > *studyWindow_.maxDailyStudyMinutes) {
+            result.add({ConstraintViolationCode::DailyStudyLimitExceeded,
+                "Daily study maximum exceeded", task.id, session.id});
+        }
+    }
+
     for (const FixedEvent& event : occupiedSchedule.fixedEvents) {
         if (session.time.overlaps(event.time)) {
             result.add({
@@ -354,6 +371,62 @@ ValidationResult ConstraintValidator::validateSchedule(
         }
     }
 
+    return result;
+}
+
+ValidationResult ConstraintValidator::validateAppendOnly(
+    const Schedule& proposed, const Schedule& current,
+    std::span<const Task> tasks, TimePoint now
+) const {
+    const auto full = validateSchedule(proposed,current,tasks,now);
+    if (full.isValid()) return full;
+    // No exception for changes/removed entries, newly introduced fixed
+    // events, or no-op commits. Only genuinely appended sessions qualify.
+    if (proposed.fixedEvents.size()!=current.fixedEvents.size()
+        || proposed.studySessions.size()<=current.studySessions.size()) return full;
+    for (const auto& old : current.fixedEvents)
+        if (std::ranges::none_of(proposed.fixedEvents,[&](const auto& x){return sameFixedEvent(old,x);})) return full;
+    for (const auto& old : current.studySessions)
+        if (std::ranges::none_of(proposed.studySessions,[&](const auto& x){return sameStudySession(old,x);})) return full;
+    std::vector<const StudySession*> added;
+    for (const auto& s : proposed.studySessions)
+        if (std::ranges::none_of(current.studySessions,[&](const auto& old){return old.id==s.id;}))
+            added.push_back(&s);
+    if (added.empty()) return full;
+    const auto baseline = validateSchedule(current,current,tasks,now);
+    ValidationResult result;
+    for (const auto& v : full.violations) {
+        // Global graph/identity errors are not safely scopeable.
+        const bool structural = v.code==ConstraintViolationCode::DependencyCycle
+            || v.code==ConstraintViolationCode::MissingDependency
+            || v.code==ConstraintViolationCode::DuplicateId
+            || v.code==ConstraintViolationCode::InvalidTaskId
+            || v.code==ConstraintViolationCode::MissingTask;
+        const bool existed = std::ranges::any_of(baseline.violations,[&](const auto& b) {
+            return b.code==v.code && b.taskId==v.taskId && b.sessionId==v.sessionId && b.message==v.message;
+        });
+        bool affectsNew = std::ranges::any_of(added,[&](const auto* s) {
+            return (v.sessionId && *v.sessionId==s->id)
+                || (v.code==ConstraintViolationCode::DependencyOrderViolation && v.taskId && *v.taskId==s->taskId);
+        });
+        // An already-invalid dependent may be retained, but a new
+        // prerequisite must never end after the retained dependent starts.
+        if (existed && v.code==ConstraintViolationCode::DependencyOrderViolation && v.taskId) {
+            if (const auto* task=findTask(tasks,*v.taskId)) {
+                for (const auto& dep : task->dependencies) {
+                    if (v.message != "Task " + task->id + " depends on task " + dep
+                        + " which is not fully scheduled before it") continue;
+                    for (const auto* s : added) if (s->taskId==dep) {
+                        for (const auto& dependent : proposed.studySessions) {
+                            if (dependent.taskId==task->id && dependent.status==SessionStatus::Planned
+                                && dependent.time.end>now && s->time.end>dependent.time.start) affectsNew=true;
+                        }
+                    }
+                }
+            }
+        }
+        if (structural || !existed || affectsNew) result.add(v);
+    }
     return result;
 }
 

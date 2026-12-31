@@ -16,6 +16,20 @@ bool occupiesTime(SessionStatus status) noexcept {
         || status == SessionStatus::Completed;
 }
 
+int remainingDailyCapacity(const DailyStudyWindow& window, const Schedule& schedule, TimePoint cursor) {
+    if (!window.maxDailyStudyMinutes) return 1440;
+    const auto day = std::chrono::floor<std::chrono::days>(cursor + window.utcOffset);
+    const auto start = TimePoint{day.time_since_epoch()} - window.utcOffset;
+    const auto end = start + std::chrono::days{1};
+    auto used = TimePoint::duration::zero();
+    for (const auto& ss : schedule.studySessions) {
+        if (!occupiesTime(ss.status)) continue;
+        const auto a = std::max(start, ss.time.start), b = std::min(end, ss.time.end);
+        if (a < b) used += b-a;
+    }
+    return std::max(0, static_cast<int>(std::chrono::duration_cast<std::chrono::minutes>(*window.maxDailyStudyMinutes-used).count()));
+}
+
 int slotMinutes(const TimeSlot& slot) {
     return static_cast<int>(
         std::chrono::duration_cast<std::chrono::minutes>(
@@ -125,6 +139,7 @@ SchedulingResult Scheduler::createProposal(
 
     for (const Task* taskPtr : orderedTasks) {
         const Task& task = *taskPtr;
+        const bool selected = !request.onlyTask || task.id==*request.onlyTask;
         if (task.status == TaskStatus::Done) {
             satisfied.insert(task.id);
             continue;
@@ -133,13 +148,15 @@ SchedulingResult Scheduler::createProposal(
             continue;
         }
         if (task.status == TaskStatus::Blocked) {
-            reasons.push_back("Task " + task.id + " is blocked");
+            if (selected) reasons.push_back("Task " + task.id + " is blocked");
             continue;
         }
+        // Deadline-only tasks are not work allocations and are not implicitly Done.
+        if (task.deadlineOnly) continue;
         if (task.estimatedMinutes <= 0
             || task.remainingMinutes < 0
             || task.remainingMinutes > task.estimatedMinutes) {
-            reasons.push_back(
+            if (selected) reasons.push_back(
                 "Task " + task.id + " has invalid or unknown duration"
             );
             continue;
@@ -159,9 +176,9 @@ SchedulingResult Scheduler::createProposal(
             task.remainingMinutes - plannedMinutes
         );
         minutesNeeded.emplace(task.id, needed);
-        if (needed == 0) {
+        if (needed == 0 && std::ranges::all_of(task.dependencies,[&](const auto& dep){return satisfied.contains(dep);})) {
             satisfied.insert(task.id);
-        } else {
+        } else if (selected) {
             pending.push_back(&task);
         }
     }
@@ -192,6 +209,8 @@ SchedulingResult Scheduler::createProposal(
                     + " still needs " + std::to_string(minutesNeeded.at(task->id))
                     + " minutes; waiting for an unfinished dependency"
                 );
+                for (const auto& dep : task->dependencies) if (!satisfied.contains(dep))
+                    reasons.push_back("Task " + task->id + " depends on task " + dep + " which is not fully scheduled before it");
             }
             break;
         }
@@ -226,6 +245,14 @@ SchedulingResult Scheduler::createProposal(
         if (task->deadline.has_value()) {
             latestEnd = std::min(latestEnd, *task->deadline);
         }
+        // If a dependent already has a saved future session, never place its
+        // prerequisite after that session. Fill earlier gaps (possibly partial).
+        for (const auto& dependent : request.tasks) {
+            if (std::ranges::find(dependent.dependencies,task->id)==dependent.dependencies.end()) continue;
+            for (const auto& session : proposal.studySessions)
+                if (session.taskId==dependent.id && session.status==SessionStatus::Planned && session.time.end>request.now)
+                    latestEnd=std::min(latestEnd,session.time.start);
+        }
 
         if (latestEnd > earliestStart) {
             const std::vector<TimeSlot> slots = findAvailableSlots(
@@ -246,9 +273,12 @@ SchedulingResult Scheduler::createProposal(
                         break;
                     }
 
+                    const int dailyCapacity = remainingDailyCapacity(validator_->studyWindow(), proposal, cursor);
+                    if (dailyCapacity <= 0) break;
                     const int chunk = std::min({
                         remaining,
                         capacity,
+                        dailyCapacity,
                         static_cast<int>(
                             config_.preferredSessionLength.count()
                         )
@@ -301,7 +331,7 @@ SchedulingResult Scheduler::createProposal(
         );
     }
 
-    const ValidationResult finalValidation = validator_->validateSchedule(
+    const ValidationResult finalValidation = validator_->validateAppendOnly(
         proposal,
         request.currentSchedule,
         request.tasks,
@@ -317,6 +347,13 @@ SchedulingResult Scheduler::createProposal(
     }
 
     SchedulingStatus status = SchedulingStatus::Scheduled;
+    const auto retainedConflicts = validator_->validateSchedule(proposal,request.currentSchedule,request.tasks,request.now);
+    if (!retainedConflicts.isValid()) {
+        // Append validation proved these are pre-existing and untouched.
+        // Report them separately rather than claiming a fully valid schedule.
+        failedToPlaceAnyTask = true;
+        appendViolationReasons(reasons,retainedConflicts);
+    }
     if (failedToPlaceAnyTask || !reasons.empty()) {
         status = addedAnySession
             ? SchedulingStatus::PartiallyScheduled
@@ -428,7 +465,9 @@ SchedulingResult Scheduler::createRecoveryProposal(
             if (capacity <= 0) {
                 break;
             }
-            const int chunk = std::min({remaining, capacity,
+            const int dailyCapacity = remainingDailyCapacity(validator_->studyWindow(), proposal, cursor);
+            if (dailyCapacity <= 0) break;
+            const int chunk = std::min({remaining, capacity, dailyCapacity,
                 static_cast<int>(config_.preferredSessionLength.count())});
             StudySession candidate{
                 makeSessionId(task.id, proposal), task.id,
@@ -450,9 +489,9 @@ SchedulingResult Scheduler::createRecoveryProposal(
         }
     }
 
-    // Validate the complete preview against the real task data, including
-    // unrelated sessions, dependencies, fixed events and locked sessions.
-    const auto validation = validator_->validateSchedule(
+    // Validate the recovery preview as append-only against the saved baseline
+    // so pre-existing unrelated conflicts do not block recovering this session.
+    const auto validation = validator_->validateAppendOnly(
         proposal, request.currentSchedule, request.tasks, request.now);
     if (!validation.isValid()) {
         appendViolationReasons(reasons, validation);
@@ -543,15 +582,19 @@ std::vector<const Task*> Scheduler::rankReadyTasks(
         ranked.begin(),
         ranked.end(),
         [&](const Task* first, const Task* second) {
+            // For equally ready work prefer the earliest official deadline;
+            // undated tasks use the existing importance/slack score.
+            if (first->deadline != second->deadline) {
+                if (!first->deadline) return false;
+                if (!second->deadline) return true;
+                return *first->deadline < *second->deadline;
+            }
             const double firstScore =
                 priorityStrategy_->evaluate(*first, now).score;
             const double secondScore =
                 priorityStrategy_->evaluate(*second, now).score;
             if (firstScore != secondScore) {
                 return firstScore > secondScore;
-            }
-            if (first->deadline != second->deadline) {
-                return first->deadline < second->deadline;
             }
             return first->id < second->id;
         }

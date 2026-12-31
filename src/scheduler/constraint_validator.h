@@ -49,6 +49,7 @@ enum class ConstraintViolationCode {
     OverlapsFixedEvent,
     OverlapsStudySession,
     OutsideStudyWindow,
+    DailyStudyLimitExceeded,
     StartsInPast,
     EndsAfterDeadline,
     MissingTask,
@@ -117,6 +118,14 @@ public:
         const Schedule& currentSchedule,
         std::span<const Task> tasks,
         TimePoint now
+    ) const;
+
+    // Validate an append-only proposal against its saved baseline. Existing
+    // violations may be retained but no new/worsened violation or edit of a
+    // saved entry is allowed. A non-append change falls back to strict validation.
+    [[nodiscard]] ValidationResult validateAppendOnly(
+        const Schedule& proposedSchedule, const Schedule& currentSchedule,
+        std::span<const Task> tasks, TimePoint now
     ) const;
 
     // Phát hiện ID thiếu, tự phụ thuộc, dependency không tồn tại và chu trình.

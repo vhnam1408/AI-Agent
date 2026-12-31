@@ -73,12 +73,13 @@ def run(binary, data):
     move(at(2, 9), at(2, 10))
     assert read()["start_utc_seconds"] == at(2, 9) and not read()["is_locked"]
     print("PASS lock/unlock and move, persisted")
-    for status in ("Completed", "Missed", "Planned"):
+    for status in ("Completed", "Planned"):
         op("session_update_status", session_id="S-A", status=status)
         assert read()["status"] == status
         if status != "Planned":
             move(at(3, 9), at(3, 10), "SESSION_NOT_PLANNED")
-    print("PASS status changes and non-Planned move rejection")
+    rejected("session_update_status", "SESSION_NOT_ENDED", session_id="S-A", status="Missed")
+    print("PASS status changes, future Missed rejected and non-Planned move rejection")
     before = hashlib.sha256(app.db_path_for().read_bytes()).hexdigest()
     for start, end in [(1200, 480), (480, 480)]:
         invalid = dict(win, start_minutes=start, end_minutes=end)
@@ -120,20 +121,23 @@ def run(binary, data):
         assert actual_start.date() == expected_day and (actual_start.hour, actual_start.minute) == (19, 0)
     print("PASS BUG-04 seed/reseed: 7 fixed-clock cases (00:00, 12:48, 19:00, 20:29, 20:30, 20:31, 23:59)")
 
-    # Manual states are authoritative, even when their timestamps cross now.
+    # Updated BUG-04 contract: elapsed Planned auto-transitions, future
+    # or in-progress sessions stay Planned; explicit future Missed is rejected.
     now = int(datetime(2026, 12, 31, 0, 1, tzinfo=vn).timestamp())
     op("seed_demo", scenario="recovery", now_utc_seconds=now)
     original = check_seed(op("get_state", now_utc_seconds=now))
-    op("session_update_status", session_id="S_CODE_MISSED", status="Planned")
-    op("session_update_status", session_id="S_UML_LOCKED", status="Missed")
+    rejected("session_update_status", "SESSION_NOT_ENDED", session_id="S_UML_LOCKED", status="Missed", now_utc_seconds=now)
     reopened = reopen()
-    reopened.switch_dataset("demo_recovery")
-    later = reopened.call_cpp_api({"op": "get_state", "now_utc_seconds": now + 3 * 86400})
+    reopened.dataset = "demo_recovery"
+    end = original["S_UML_LOCKED"]["end_utc_seconds"]
+    in_progress = reopened.call_cpp_api({"op": "get_state", "now_utc_seconds": end-1})
+    assert next(x for x in in_progress["schedule"]["study_sessions"] if x["id"]=="S_UML_LOCKED")["status"]=="Planned"
+    later = reopened.call_cpp_api({"op": "get_state", "now_utc_seconds": end})
     persisted = {x["id"]: x for x in later["schedule"]["study_sessions"]}
-    assert persisted["S_CODE_MISSED"]["status"] == "Planned"
+    assert persisted["S_CODE_MISSED"]["status"] == "Missed"
     assert persisted["S_UML_LOCKED"]["status"] == "Missed" and persisted["S_UML_LOCKED"]["is_locked"]
     assert all(persisted[sid]["start_utc_seconds"] == x["start_utc_seconds"] for sid, x in original.items())
-    print("PASS BUG-04 explicit future Missed and past Planned remain unchanged on reopen/time advance")
+    print("PASS BUG-04 updated: future/in-progress Planned; elapsed auto-Missed exactly at end; history intact")
 
     # Explicit restore resets the demo, then use real Adaptive Recovery preview/commit.
     check_seed(app.switch_dataset("demo_recovery", reseed=True))

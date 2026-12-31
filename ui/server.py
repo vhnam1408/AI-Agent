@@ -544,18 +544,28 @@ def make_handler(rt: AppRuntime):
                 if path == "/api/op":
                     op = str(body.get("op", ""))
                     allowed_ops = {
-                        "task_create", "task_update", "task_delete", "task_decompose",
-                        "fixed_event_create", "fixed_event_delete", "settings_update",
+                        "task_create", "task_update", "deadline_move", "task_delete", "task_decompose",
+                        "fixed_event_create", "fixed_event_update", "fixed_event_delete", "settings_update",
                         "schedule_preview", "schedule_commit", "session_update_status",
-                        "session_move", "recovery_preview", "what_if_preview",
+                        "session_move", "session_resize", "session_create", "recovery_preview", "what_if_preview",
                         "export_ics", "memory_save", "memory_search", "extract_text",
                     }
                     if op not in allowed_ops:
                         return self._send_json({"ok": False, "error": f"Thao tác không được phép: {op}"}, 400)
-                    res = rt.call_cpp_api(body)
+                    try:
+                        res = rt.call_cpp_api(body)
+                    except subprocess.TimeoutExpired:
+                        return self._send_json({"ok": False, "error_code": "LOCAL_TIMEOUT",
+                                                "error": "C++ backend timed out."}, 504)
+                    except OSError as exc:
+                        return self._send_json({"ok": False, "error_code": "LOCAL_SERVER_ERROR",
+                                                "error": redact_text(str(exc))}, 500)
                     if op in ("schedule_preview", "recovery_preview") and res.get("ok"):
                         prop = res.get("proposal") or {}
-                        if prop.get("status") in ("Scheduled", "PartiallyScheduled"):
+                        rt.pending_proposal = None
+                        if (prop.get("status") in ("Scheduled", "PartiallyScheduled")
+                                and (res.get("validation") or {}).get("valid")
+                                and res.get("added_sessions")):
                             rt.pending_proposal = {
                                 "kind": op,
                                 "proposal": prop,
@@ -567,8 +577,12 @@ def make_handler(rt: AppRuntime):
                                 "recovered_minutes": res.get("recovered_minutes"),
                                 "before_schedule": res.get("before_schedule"),
                                 "added_sessions": res.get("added_sessions", []),
+                                "task_id": res.get("task_id"),
+                                "retained_conflicts": res.get("retained_conflicts", []),
                             }
-                    elif op == "schedule_commit" and res.get("ok"):
+                    elif op in {"schedule_commit", "task_create", "task_update", "deadline_move", "task_delete", "task_decompose",
+                                "fixed_event_create", "fixed_event_update", "fixed_event_delete", "session_create",
+                                "session_move", "session_resize", "session_update_status", "settings_update"} and res.get("ok"):
                         rt.pending_proposal = None
                     return self._send_json(res)
 

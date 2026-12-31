@@ -86,10 +86,21 @@
   function labelPriority(p) { return PRIORITY_LABELS[p] || 'Trung bình'; }
   function labelTool(name) { return TOOL_LABELS[name] || 'Xử lý yêu cầu'; }
 
-  function friendlyError(rawMsg = '', errorCode = '') {
+  function friendlyError(rawMsg = '', errorCode = '', userMessage = '') {
     const code = String(errorCode || '').toUpperCase();
     const msg = String(rawMsg || '');
     const low = msg.toLowerCase();
+    // The C++ API returns data-backed, localized business feedback. Do not
+    // run task names or time values through the AI/connection heuristics.
+    if (userMessage) return String(userMessage);
+    if (msg === WINDOW_ORDER_ERROR) return WINDOW_ORDER_ERROR;
+    if (code === 'DB_ERROR') return 'Không thể lưu dữ liệu vào SQLite. Hãy thử lại; lịch chưa được cập nhật.';
+    if (['BACKEND_EMPTY','BACKEND_PARSE','EXCEPTION','LOCAL_SERVER_ERROR'].includes(code))
+      return 'Máy chủ gặp lỗi kỹ thuật khi xử lý yêu cầu. Hãy tải lại lịch hoặc thử lại.';
+    if (code === 'LOCAL_NETWORK_ERROR') return 'Không kết nối được máy chủ EduSchedule. Hãy kiểm tra server rồi thử lại.';
+    if (code === 'LOCAL_TIMEOUT') return 'Máy chủ EduSchedule phản hồi chậm. Hãy tải lại lịch để kiểm tra dữ liệu.';
+    if (code === 'NOT_FOUND') return 'Mục lịch không còn tồn tại. Hãy tải lại lịch và thử lại.';
+    if (code === 'DEADLINE_CONFLICT') return 'Hạn chót mới xung đột với buổi học đã lưu. Hãy chọn hạn muộn hơn hoặc điều chỉnh lịch học trước.';
 
     if (code === 'WEB_SEARCH_FAILED') {
       if (low.includes('empty_api_result')) return 'Không tìm thấy tài liệu phù hợp. Hãy thử từ khóa khác.';
@@ -119,9 +130,19 @@
     if (msg === WINDOW_ORDER_ERROR) return WINDOW_ORDER_ERROR;
     if (code === 'SESSION_NOT_PLANNED') return 'Chỉ có thể di chuyển buổi học đang chờ.';
     if (code === 'DURATION_CHANGED') return 'Di chuyển buổi học phải giữ nguyên thời lượng.';
-    if (code === 'LOCKED') return 'Buổi học này đã khóa nên không thể di chuyển.';
+    if (code === 'LOCKED') return 'Buổi học này đã khóa. Hãy mở khóa trước khi di chuyển hoặc kéo giãn.';
     if (code === 'CONFIRMATION_REQUIRED') return 'Vui lòng xác nhận trước khi lưu lịch.';
+    if (code === 'FIXED_CONFLICT') return 'Lịch cố định trùng với buổi tự học đã lưu. Chọn giờ khác hoặc chỉnh buổi tự học trước; lịch cũ vẫn được giữ nguyên.';
+    if (code === 'INVALID_RECURRENCE') return 'Chọn ngày kết thúc lặp không trước ngày bắt đầu và trong vòng 2 năm.';
+    if (code === 'RECOVERY_EXISTS') return 'Buổi học đã có lịch học bù. Không tạo trùng lịch phục hồi.';
+    if (code === 'INVALID_RECOVERY') return 'Buổi học chưa đủ điều kiện phục hồi.';
+    if (code === 'SESSION_NOT_ENDED') return 'Buổi học chưa kết thúc, chưa thể đánh dấu bỏ lỡ.';
+    if (code === 'STALE_PROPOSAL') return 'Lịch đã thay đổi. Vui lòng tạo lại đề xuất trước khi lưu.';
+    if (code === 'DEPENDENCY_INCOMPLETE') return low.includes('reopen')?'Hãy mở lại các nhiệm vụ phụ thuộc đã hoàn thành trước.':'Hãy hoàn thành nhiệm vụ tiên quyết trước.';
     if (code === 'VALIDATION_FAILED') {
+      if (low.includes('depends on') || low.includes('dependency')) return 'Nhiệm vụ tiên quyết chưa hoàn thành hoặc chưa được xếp đủ thời gian trước buổi học.';
+      if (low.includes('starts in the past') || low.includes('start in the past')) return 'Không thể tạo hoặc chuyển buổi học vào quá khứ.';
+      if (low.includes('missing task') || low.includes('task id')) return 'Buổi học phải liên kết với một nhiệm vụ hợp lệ.';
       if (low.includes('fixed event')) return 'Khung giờ này bị trùng với lịch cố định của bạn.';
       if (low.includes('deadline')) return 'Buổi học mới vượt quá hạn nộp của nhiệm vụ.';
       if (low.includes('daily study window') || low.includes('window')) return 'Khung giờ này nằm ngoài giờ học bạn đã chọn.';
@@ -378,7 +399,7 @@
         const resp = await fetch(url, { cache: 'no-store' });
         return await resp.json();
       } catch {
-        if (attempt === 1) return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
+        if (attempt === 1) return { ok: false, error_code: 'LOCAL_NETWORK_ERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
         await new Promise(r => setTimeout(r, 150));
       }
     }
@@ -392,21 +413,43 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         });
-        return await resp.json();
+        const result = await resp.json();
+        if (!resp.ok && url === '/api/op' && !result.error_code)
+          result.error_code = 'LOCAL_SERVER_ERROR';
+        return result;
       } catch {
-        if (attempt === 1 || body.op === 'fixed_event_create') return { ok: false, error_code: 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
+        if (attempt === 1 || url === '/api/op') return { ok: false, error_code: url === '/api/op' ? 'LOCAL_NETWORK_ERROR' : 'NETWORKERROR', error: 'Không kết nối được tới máy chủ cục bộ.' };
         await new Promise(r => setTimeout(r, 150));
       }
     }
   }
 
+  function clearResultToasts() {
+    document.querySelectorAll('#toast-container .toast.error,#toast-container .toast.success,#toast-container .toast.warning').forEach(old => old.remove());
+  }
+
   function toast(msg, kind = 'info') {
     const wrap = document.getElementById('toast-container');
+    const resultKinds = ['error', 'success', 'warning'];
+    if (resultKinds.includes(kind)) {
+      clearResultToasts();
+    }
     const el = document.createElement('div');
-    el.className = `toast ${kind === 'error' ? 'error' : kind === 'success' ? 'success' : ''}`;
+    el.className = `toast ${resultKinds.includes(kind) ? kind : ''}`;
+    if ([...wrap.children].some(old => old.className === el.className && old.textContent === msg)) return;
     el.textContent = msg;
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
     wrap.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    setTimeout(() => el.remove(), kind === 'error' || kind === 'warning' ? Math.max(4200, Math.min(10000, String(msg).length * 45)) : 4200);
+  }
+
+  function uniqueFeedback(messages) {
+    return [...new Set(messages.map(x => String(x || '').trim()).filter(Boolean))];
+  }
+
+  function constraintFeedback(messages, kind = 'warning') {
+    return uniqueFeedback(messages).map(message =>
+      `<div class="constraint-feedback ${kind} small" role="${kind === 'error' ? 'alert' : 'status'}">${esc(message)}</div>`).join('');
   }
 
   function openModal(title, htmlContent) {
@@ -415,14 +458,19 @@
     document.getElementById('modal-root').classList.remove('hidden');
   }
 
+  let taskProposalOpen=false, taskProposalCancel=Promise.resolve();
   function closeModal() {
     document.getElementById('modal-root').classList.add('hidden');
+    if(taskProposalOpen){
+      taskProposalOpen=false;
+      taskProposalCancel=apiPost('/api/proposal/reject').then(()=>loadState(true));
+    }
   }
 
   const TAB_TITLES = {
     overview: 'Tổng quan',
     tasks: 'Nhiệm vụ & Trích xuất',
-    calendar: 'Lịch học & Xuất ICS',
+    calendar: 'Lịch học',
     recovery: 'Phục hồi & Giả định',
   };
 
@@ -459,6 +507,7 @@
       return;
     }
     state.activeTab = tab;
+    if (tab==='calendar' || tab==='overview') setCopilotOpen(false);
     document.querySelectorAll('.nav-tab').forEach(btn => {
       const on = btn.dataset.tab === tab;
       btn.classList.toggle('active', on);
@@ -494,7 +543,7 @@
   async function loadState(silent = false) {
     const res = await apiGet('/api/state');
     if (!res.ok) {
-      toast(friendlyError(res.error, res.error_code), 'error');
+      toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       return;
     }
     const datasetChanged = state.data?.dataset !== res.dataset;
@@ -541,102 +590,74 @@
   }
 
   // ==================== TAB 1: TỔNG QUAN ====================
-  function renderChecklistRows(items, bucket, todayStr) {
-    if (!items.length) {
-      if (bucket === 'missed') return '<div class="check-empty">Không có nhiệm vụ bỏ lỡ.</div>';
-      if (bucket === 'today') return '<div class="check-empty">Hôm nay chưa có nhiệm vụ đến hạn.</div>';
-      if (bucket === 'upcoming') return '<div class="check-empty">Chưa có nhiệm vụ sắp tới.</div>';
-      return '';
-    }
-    const dueCls = bucket === 'missed' ? 'due-missed' : bucket === 'today' ? 'due-today' : 'due-upcoming';
-    return items.map(t => {
-      const isDone = t.status === 'Done';
-      const metaParts = [t.course_id || 'Chung', `${t.remaining_minutes ?? t.estimated_minutes ?? 0} phút`];
-      if (!isDone && t.priority === 'High') metaParts.push('Ưu tiên cao');
-      return `
-        <div class="check-row ${isDone ? 'is-done' : ''}">
-          <input type="checkbox" class="check-box" data-check-task="${esc(t.id)}" ${isDone ? 'checked' : ''} aria-label="Đánh dấu hoàn thành ${esc(t.title)}" />
-          <div class="check-body" data-open-task="${esc(t.id)}">
-            <div class="check-title">${esc(t.title)}</div>
-            <div class="check-meta">${esc(metaParts.join(' · '))}</div>
-          </div>
-          <span class="check-due ${isDone ? 'due-upcoming' : dueCls}">${esc(fmtShortDueVN(t.deadline_utc_seconds, todayStr))}</span>
-        </div>
-      `;
-    }).join('');
+  function localDay(sec) {
+    const p = vnParts(sec);
+    return `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
   }
+  const durationMinutes = s => Math.round((s.end_utc_seconds - s.start_utc_seconds) / 60);
+  const hasRecovery = (ss, sessions) => sessions.some(x => x.recovered_from_session_id === ss.id &&
+    (x.status === 'Planned' || x.status === 'Completed'));
+  const uniqueId = prefix => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random().toString(36).slice(2));
 
   function renderOverviewChecklist() {
-    const d = state.data || {};
-    const nowSec = Math.floor(Date.now() / 1000);
-    const todayStr = vnTodayStr();
-    const prioRank = { High: 0, Mid: 1, Low: 2 };
-
-    const todaySessionTaskIds = new Set();
-    for (const s of (d.schedule?.study_sessions || [])) {
-      if (s.status === 'Cancelled' || s.start_utc_seconds == null) continue;
-      const p = vnParts(s.start_utc_seconds);
-      const sDate = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
-      if (sDate === todayStr && s.task_id) todaySessionTaskIds.add(s.task_id);
-    }
-
-    const missed = [];
+    const d = state.data || {}, taskMap = taskTitleMap();
+    const todayStr = vnTodayStr(), now = Math.floor(Date.now()/1000);
+    const sessions = (d.schedule?.study_sessions || []).filter(x => x.status !== 'Cancelled');
+    const fixed = d.schedule?.fixed_events || [];
+    const tasks = (d.tasks || []).filter(t => t.status !== 'Cancelled' && t.deadline_utc_seconds != null);
+    const todaySessions = sessions.filter(x => localDay(x.start_utc_seconds) === todayStr);
     const today = [];
-    const upcoming = [];
-    const done = [];
-
-    for (const t of (d.tasks || [])) {
-      if (t.status === 'Cancelled') continue;
-      if (t.status === 'Done') {
-        done.push(t);
-        continue;
-      }
-      const hasDl = t.deadline_utc_seconds != null;
-      let dlDateStr = '';
-      if (hasDl) {
-        const p = vnParts(t.deadline_utc_seconds);
-        dlDateStr = `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
-      }
-      if (hasDl && t.deadline_utc_seconds < nowSec) {
-        missed.push(t);
-      } else if (dlDateStr === todayStr || todaySessionTaskIds.has(t.id) || (t.status === 'InProgress' && !hasDl)) {
-        today.push(t);
-      } else {
-        upcoming.push(t);
-      }
+    for (const ss of todaySessions) {
+      const name = taskMap.get(ss.task_id)?.title || 'Buổi tự học';
+      const done = ss.status === 'Completed', presentation = sessionPresentation(ss);
+      today.push([ss.start_utc_seconds, `<div class="check-row ux-row ${done?'is-done':''}" data-session-id="${esc(ss.id)}">
+        <input type="checkbox" class="check-box" data-check-session="${esc(ss.id)}" ${done?'checked':''} aria-label="Hoàn thành buổi học ${esc(name)}">
+        <button class="check-body ux-open" data-open-event="${esc(ss.id)}" data-kind="${presentation.kind}">
+          <span class="check-title">${esc(name)}</span><span class="check-meta">${fmtTimeVN(ss.start_utc_seconds)} – ${fmtTimeVN(ss.end_utc_seconds)} · ${durationMinutes(ss)} phút · Buổi tự học</span>
+        </button><span class="pill ${presentation.pill} pill-xs">${esc(presentation.label)}</span></div>`]);
     }
-
-    missed.sort((a, b) => a.deadline_utc_seconds - b.deadline_utc_seconds);
-    const byDueThenPrio = (a, b) => {
-      const ad = a.deadline_utc_seconds ?? Number.POSITIVE_INFINITY;
-      const bd = b.deadline_utc_seconds ?? Number.POSITIVE_INFINITY;
-      if (ad !== bd) return ad - bd;
-      return (prioRank[a.priority] ?? 1) - (prioRank[b.priority] ?? 1);
-    };
-    today.sort(byDueThenPrio);
-    upcoming.sort(byDueThenPrio);
-    done.sort(byDueThenPrio);
-
-    document.getElementById('cnt-missed').textContent = missed.length;
-    document.getElementById('cnt-today').textContent = today.length;
-    document.getElementById('cnt-upcoming').textContent = upcoming.length;
-    document.getElementById('cnt-done').textContent = done.length;
-
-    document.getElementById('checklist-missed').innerHTML = renderChecklistRows(missed, 'missed', todayStr);
-    document.getElementById('checklist-today').innerHTML = renderChecklistRows(today, 'today', todayStr);
-    document.getElementById('checklist-upcoming').innerHTML = renderChecklistRows(upcoming, 'upcoming', todayStr);
-    document.getElementById('checklist-done').innerHTML = renderChecklistRows(done, 'done', todayStr);
-    document.getElementById('checklist-done-details').classList.toggle('hidden', done.length === 0);
+    for (const fe of fixed.filter(x => localDay(x.start_utc_seconds)===todayStr)) {
+      today.push([fe.start_utc_seconds,`<div class="check-row ux-row"><span class="ux-kind-icon">▣</span>
+        <button class="check-body ux-open" data-open-event="${esc(fe.id)}" data-kind="fixed"><span class="check-title">${esc(fe.title)}</span><span class="check-meta">${fmtTimeVN(fe.start_utc_seconds)} – ${fmtTimeVN(fe.end_utc_seconds)} · Lịch cố định</span></button></div>`]);
+    }
+    const daysLeft = t => Math.max(0, Math.round((vnDateToUtcSec(localDay(t.deadline_utc_seconds))-vnDateToUtcSec(todayStr))/86400));
+    const deadlineRow = (t, checkbox, overdue=false) => `<div class="check-row ux-row ux-deadline ${t.status==='Done'?'is-done':''}">
+      ${checkbox ? `<input type="checkbox" class="check-box" data-check-task="${esc(t.id)}" ${t.status==='Done'?'checked':''} aria-label="Hoàn thành nhiệm vụ ${esc(t.title)}">` : '<span class="ux-kind-icon">⚑</span>'}
+      <button class="check-body ux-open" data-open-event="DL-${esc(t.id)}" data-kind="deadline"><span class="check-title">${esc(t.title)}</span><span class="check-meta">${overdue?'Quá hạn: ':'Hạn nộp: '}${fmtDateTimeVN(t.deadline_utc_seconds)}</span></button>
+      ${checkbox ? (t.status==='Done'?'<span class="pill pill-online pill-xs">Đã hoàn thành</span>':'') : `<span class="check-due ${overdue||daysLeft(t)<=2?'due-missed':daysLeft(t)<=5?'due-soon':'due-upcoming'}">${overdue?'Quá hạn':('Còn '+daysLeft(t)+' ngày')}</span>`}
+      </div>`;
+    for (const t of tasks.filter(t => localDay(t.deadline_utc_seconds)===todayStr))
+      today.push([t.deadline_utc_seconds, deadlineRow(t,true)]);
+    today.sort((a,b)=>a[0]-b[0]);
+    const missed = sessions.filter(x => x.status==='Missed').sort((a,b)=>b.end_utc_seconds-a.end_utc_seconds);
+    const overdue = tasks.filter(t => t.status!=='Done' && t.deadline_utc_seconds<now).sort((a,b)=>a.deadline_utc_seconds-b.deadline_utc_seconds);
+    const upcoming = tasks.filter(t => t.status!=='Done' && localDay(t.deadline_utc_seconds)>todayStr).sort((a,b)=>a.deadline_utc_seconds-b.deadline_utc_seconds);
+    document.getElementById('cnt-today').textContent=today.length;
+    document.getElementById('cnt-missed').textContent=missed.length;
+    document.getElementById('cnt-upcoming').textContent=upcoming.length;
+    document.getElementById('checklist-today').innerHTML=today.map(x=>x[1]).join('')||'<div class="check-empty">Hôm nay chưa có lịch hoặc hạn nộp.</div>';
+    const missedRows=missed.map(ss=>{
+      const t=taskMap.get(ss.task_id), recovered=hasRecovery(ss,sessions);
+      const canRecover=!recovered && t && !['Done','Cancelled','Blocked'].includes(t.status) &&
+        t.remaining_minutes>0 && (t.deadline_utc_seconds==null || t.deadline_utc_seconds>now) && ss.end_utc_seconds<=now;
+      return `<div class="ux-missed-card" data-session-id="${esc(ss.id)}">
+        <div class="check-row"><button class="check-body ux-open" data-open-event="${esc(ss.id)}" data-kind="missed"><span class="check-title">${esc(t?.title||'Buổi tự học')}</span><span class="check-meta">${fmtDateTimeVN(ss.start_utc_seconds)} – ${fmtTimeVN(ss.end_utc_seconds)} · ${durationMinutes(ss)} phút</span></button><span class="pill pill-offline pill-xs">Bỏ lỡ</span></div>
+        ${canRecover?`<button class="btn btn-outline btn-sm w-full" data-recover-session="${esc(ss.id)}">Đề xuất phục hồi</button>`:`<div class="muted small">${recovered?'✓ Đã có lịch học bù':t?.status==='Done'?'Nhiệm vụ đã hoàn thành':t?.deadline_utc_seconds<=now?'Đã quá hạn nộp':'Không còn thời lượng cần phân bổ'}</div>`}</div>`;
+    }).join('');
+    document.getElementById('checklist-missed').innerHTML=(missedRows||'<div class="check-empty">Không có buổi học bị bỏ lỡ.</div>')+
+      (overdue.length?`<div class="ux-overdue"><strong>⚠ Nhiệm vụ quá hạn (${overdue.length})</strong>${overdue.map(t=>deadlineRow(t,true,true)).join('')}</div>`:'');
+    document.getElementById('checklist-upcoming').innerHTML=upcoming.map(t=>deadlineRow(t,false)).join('')||'<div class="check-empty">Chưa có hạn chót sắp tới.</div>';
+    const total=todaySessions.reduce((n,x)=>n+durationMinutes(x),0);
+    const complete=todaySessions.filter(x=>x.status==='Completed').reduce((n,x)=>n+durationMinutes(x),0);
+    const pct=total?Math.round(complete/total*100):0;
+    document.getElementById('banner-progress-text').textContent=`${complete}/${total} phút học hôm nay`;
+    document.getElementById('banner-progress-pct').textContent=pct+'%';
+    document.getElementById('banner-progress-fill').style.width=pct+'%';
+    document.getElementById('banner-subtitle').textContent='Hoàn thành từng buổi học và theo dõi hạn nộp của bạn.';
   }
 
   function renderOverview() {
     const d = state.data;
-    const k = d.kpis || {};
-    document.getElementById('kpi-total-tasks').textContent = k.total_tasks ?? 0;
-    document.getElementById('kpi-pending-tasks').textContent = k.pending_tasks ?? 0;
-    document.getElementById('kpi-confirmed-sessions').textContent = k.confirmed_sessions ?? 0;
-    document.getElementById('kpi-pending-proposals').textContent = k.pending_proposals ?? 0;
-
     const cfg = d.backend_config || {};
     const probe = d.probe || {};
     document.getElementById('sel-backend').value = cfg.backend || 'offline';
@@ -673,57 +694,7 @@
     });
     document.getElementById('btn-reseed-demo').classList.toggle('hidden', d.dataset === 'primary');
 
-    // Coastal banner daily progress
-    const activeTasks = (d.tasks || []).filter(t => t.status !== 'Cancelled');
-    const totalCount = activeTasks.length;
-    const doneCount = activeTasks.filter(t => t.status === 'Done').length;
-    const pendingCount = totalCount - doneCount;
-    const pct = totalCount ? Math.round((doneCount / totalCount) * 100) : 0;
-    const progText = document.getElementById('banner-progress-text');
-    const progPct = document.getElementById('banner-progress-pct');
-    const progFill = document.getElementById('banner-progress-fill');
-    const bannerSub = document.getElementById('banner-subtitle');
-    if (progText) progText.textContent = `${doneCount}/${totalCount} nhiệm vụ đã xong`;
-    if (progPct) progPct.textContent = `${pct}%`;
-    if (progFill) progFill.style.width = `${pct}%`;
-    if (bannerSub) {
-      if (totalCount === 0) {
-        bannerSub.textContent = 'Thêm nhiệm vụ đầu tiên hoặc tải thời khóa biểu để bắt đầu nhé.';
-      } else if (pendingCount === 0) {
-        bannerSub.textContent = 'Tuyệt vời! Bạn đã hoàn thành toàn bộ nhiệm vụ hiện có.';
-      } else {
-        bannerSub.textContent = `Bạn còn ${pendingCount} nhiệm vụ đang chờ — hoàn thành từng mục một nhé.`;
-      }
-    }
-
-    // Interactive 3-bucket task checklist
     renderOverviewChecklist();
-
-    // Confirmed upcoming sessions (minimal hairline list)
-    const tMap = taskTitleMap();
-    const sessions = (d.schedule?.study_sessions || []).slice().sort((a, b) => a.start_utc_seconds - b.start_utc_seconds).slice(0, 7);
-    const sesWrap = document.getElementById('overview-sessions');
-    const emptyArt = `
-      <svg class="empty-coastal-art" viewBox="0 0 96 64" fill="none" aria-hidden="true">
-        <path d="M8 46C22 36 36 52 52 44C66 36 78 46 88 40L88 58L8 58Z" fill="#E3F4F8"/>
-        <path d="M8 50C24 42 40 56 58 49C72 44 80 50 88 47" stroke="#189AB4" stroke-width="2" stroke-linecap="round" opacity="0.55"/>
-        <path d="M46 18C35 18 26 26.2 26 36.2C26 39.2 27 42 28.6 44.4L38 48H54L63.4 44.4C65 42 66 39.2 66 36.2C66 26.2 57 18 46 18Z" fill="#FBF0E2" stroke="#D5C2A8" stroke-width="1.6"/>
-        <path d="M46 18V48M38 48L34.5 22.8M54 48L57.5 22.8" stroke="#D5C2A8" stroke-width="1.2" opacity="0.75"/>
-        <path d="M72 24L73.6 27.6L77.5 28L74.5 30.6L75.4 34.4L72 32.4L68.6 34.4L69.5 30.6L66.5 28L70.4 27.6Z" fill="#E06D53" opacity="0.82"/>
-      </svg>`;
-    sesWrap.innerHTML = sessions.length ? sessions.map(s => {
-      const task = tMap.get(s.task_id);
-      const { pill: pillCls, label: statusText } = sessionPresentation(s);
-      return `
-        <div class="minimal-row" data-session-id="${esc(s.id)}">
-          <div style="min-width:0">
-            <div class="check-title">${esc(task ? task.title : 'Buổi tự học')}</div>
-            <div class="check-meta">${fmtDateTimeVN(s.start_utc_seconds)} – ${fmtTimeVN(s.end_utc_seconds)}${s.is_locked ? ' · Đã khóa' : ''}</div>
-          </div>
-          <span class="pill ${pillCls} pill-xs">${esc(statusText)}</span>
-        </div>
-      `;
-    }).join('') : `<div class="minimal-empty">${emptyArt}<div>Chưa có buổi học đã xác nhận.</div><button class="btn btn-outline btn-sm mt-8" data-goto-tab="calendar">Lập lịch ngay</button></div>`;
   }
 
   // ==================== TAB 2: TRỢ LÝ AI ====================
@@ -849,6 +820,7 @@
             <td><span class="pill ${stCls}">${esc(labelStatus(t.status))}</span></td>
             <td>
               <div class="btn-group">
+                <button class="btn btn-outline btn-xs" data-task-plan="${esc(t.id)}" ${!['Todo','InProgress'].includes(t.status)||t.deadline_only||t.remaining_minutes<=0?'disabled title="Nhiệm vụ không cần xếp lịch học"':''}>Tạo lịch đề xuất</button>
                 <button class="btn btn-outline btn-xs" data-task-edit="${esc(t.id)}">Sửa</button>
                 <button class="btn btn-outline btn-xs" data-task-done="${esc(t.id)}">${t.status === 'Done' ? 'Mở lại' : 'Xong'}</button>
                 <button class="btn btn-danger btn-xs" data-task-del="${esc(t.id)}">Xóa</button>
@@ -911,7 +883,7 @@
   function openTaskModal(existing = null) {
     const isEdit = Boolean(existing);
     const dlParts = existing?.deadline_utc_seconds != null ? vnParts(existing.deadline_utc_seconds) : null;
-    const dlDate = dlParts ? `${dlParts.y}-${pad2(dlParts.m)}-${pad2(dlParts.d)}` : addDaysStr(vnTodayStr(), 5);
+    const dlDate = dlParts ? `${dlParts.y}-${pad2(dlParts.m)}-${pad2(dlParts.d)}` : existing ? '' : addDaysStr(vnTodayStr(), 5);
     const dlTime = dlParts ? `${pad2(dlParts.hh)}:${pad2(dlParts.mm)}` : '23:59';
     const otherTasks = (state.data?.tasks || []).filter(t => !existing || t.id !== existing.id);
     const depSet = new Set(existing?.dependencies || []);
@@ -949,11 +921,11 @@
         <div class="form-grid-2">
           <div class="form-row">
             <label>Tổng thời lượng (phút) *</label>
-            <input name="estimated_minutes" type="number" min="15" step="15" class="input" required value="${existing?.estimated_minutes ?? 120}" />
+            <input name="estimated_minutes" type="number" min="0" step="1" class="input" required value="${existing?.estimated_minutes ?? 120}" />
           </div>
           <div class="form-row">
             <label>Thời gian còn lại (phút)</label>
-            <input name="remaining_minutes" type="number" min="0" step="15" class="input" required value="${existing?.remaining_minutes ?? 120}" />
+            <input name="remaining_minutes" type="number" min="0" step="1" class="input" required value="${existing?.remaining_minutes ?? 120}" />
           </div>
         </div>
         <div class="form-grid-2">
@@ -997,6 +969,7 @@
           priority: fd.get('priority'),
           status: fd.get('status'),
           estimated_minutes: est,
+          deadline_only: est===0 && dlSec!=null,
           remaining_minutes: rem,
           deadline_utc_seconds: dlSec,
           dependencies: deps,
@@ -1004,7 +977,7 @@
       };
       const res = await apiPost('/api/op', payload);
       if (!res.ok) {
-        toast(friendlyError(res.error, res.error_code), 'error');
+        toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
         return;
       }
       closeModal();
@@ -1023,12 +996,13 @@
       if (state.filters.has('fixed')) {
         events.push({
           kind: 'fixed', css: 'ev-fixed', id: fe.id, title: fe.title,
-          start: fe.start_utc_seconds, end: fe.end_utc_seconds, raw: fe, draggable: false,
+          start: fe.start_utc_seconds, end: fe.end_utc_seconds, raw: fe, draggable: true,
         });
       }
     }
 
     for (const ss of (d.schedule?.study_sessions || [])) {
+      if (ss.status === 'Cancelled') continue;
       const task = tMap.get(ss.task_id);
       const { kind, css } = sessionPresentation(ss);
 
@@ -1036,7 +1010,7 @@
         events.push({
           kind, css, id: ss.id, title: task ? task.title : 'Buổi tự học',
           start: ss.start_utc_seconds, end: ss.end_utc_seconds, raw: ss,
-          draggable: !ss.is_locked && ss.status === 'Planned',
+          draggable: !ss.is_locked && ss.status === 'Planned' && ss.end_utc_seconds > Date.now()/1000,
         });
       }
     }
@@ -1057,11 +1031,11 @@
 
     if (state.filters.has('deadline')) {
       for (const t of (d.tasks || [])) {
-        if (t.deadline_utc_seconds != null && t.status !== 'Done' && t.status !== 'Cancelled') {
+        if (t.deadline_utc_seconds != null && t.status !== 'Cancelled') {
           events.push({
-            kind: 'deadline', css: 'ev-deadline', id: `DL-${t.id}`,
+            kind: 'deadline', css: 'ev-deadline' + (t.status==='Done'?' ev-deadline-done':''), id: `DL-${t.id}`,
             title: `Hạn nộp: ${t.title}`,
-            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds, raw: t, draggable: false,
+            start: t.deadline_utc_seconds, end: t.deadline_utc_seconds, raw: t, draggable: true,
           });
         }
       }
@@ -1104,13 +1078,15 @@
     }
     banner.classList.remove('hidden');
     const st = pp.proposal.status || 'NeedsConfirmation';
-    const sesCount = (pp.proposal.proposed_schedule?.study_sessions || []).length;
+    const sesCount = pp.added_sessions?.length ?? (pp.proposal.proposed_schedule?.study_sessions || []).length;
     const valid = pp.validation?.valid !== false;
+    const retained=uniqueFeedback(pp.retained_conflicts||[]);
     document.getElementById('proposal-summary-text').textContent =
-      `Trạng thái: ${labelStatus(st)} · ${sesCount} buổi học · ${valid ? 'Không phát hiện xung đột' : 'Có xung đột cần kiểm tra'}`;
-    const friendlyReasons = (pp.proposal.reasons || []).map(translateReason).filter(Boolean);
+      `${labelStatus(st)} · ${sesCount} buổi học mới · ${valid ? (pp.task_id||retained.length)?'Không phát sinh xung đột mới':'Không phát hiện xung đột' : 'Có xung đột cần kiểm tra'}`;
+    const missing=(pp.proposal.unscheduled_tasks||[]).map(t=>`${taskTitleMap().get(t.task_id)?.title||t.task_id}: ${t.missing_minutes==null?'chưa có thời lượng ước tính': 'còn thiếu '+t.missing_minutes+' phút'}`);
     document.getElementById('proposal-reasons').innerHTML =
-      friendlyReasons.map(r => `<div>• ${esc(r)}</div>`).join('');
+      constraintFeedback([...missing,...retained.map(x=>'Xung đột có sẵn (giữ nguyên): '+x)]) +
+      (!missing.length&&!retained.length ? uniqueFeedback((pp.proposal.reasons||[]).map(translateReason)).map(r=>`<div>• ${esc(r)}</div>`).join('') : '');
     document.getElementById('btn-confirm-proposal').disabled = !valid || (st !== 'Scheduled' && st !== 'PartiallyScheduled');
   }
 
@@ -1142,7 +1118,7 @@
         });
         html += `<div class="month-cell ${ds === today ? 'today' : ''}" data-day-cell="${ds}">
           <div style="font-size:12px;font-weight:600;margin-bottom:4px">${ds.slice(8)}/${ds.slice(5, 7)}</div>
-          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}">${fmtTimeVN(ev.start)} ${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</span>`).join('')}
+          ${dayEvs.slice(0, 4).map(ev => `<span class="month-ev-chip ${ev.css}" data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}" draggable="${ev.kind === 'deadline'}" title="${ev.kind === 'deadline' ? 'Kéo để đổi ngày hạn nộp; giữ nguyên giờ' : esc(ev.title)}">${fmtTimeVN(ev.start)} ${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</span>`).join('')}
           ${dayEvs.length > 4 ? `<div class="muted small">+${dayEvs.length - 4} khác</div>` : ''}
         </div>`;
       }
@@ -1207,9 +1183,9 @@
           const hour = ps.hh + ps.mm / 60;
           const top = deadlineTops.get(ev.id);
           const edge = hour < HOUR_START ? '↑ ' : hour > HOUR_END ? '↓ ' : '';
-          return `<div class="cal-event ev-deadline" style="top:${top}px;height:${DEADLINE_MARKER_HEIGHT}px"
-            data-ev-id="${esc(ev.id)}" data-ev-kind="deadline" draggable="false"
-            title="${esc(ev.title)} (${fmtTimeVN(ev.start)})">
+          return `<div class="cal-event ${ev.css}" style="top:${top}px;height:${DEADLINE_MARKER_HEIGHT}px"
+            data-ev-id="${esc(ev.id)}" data-ev-kind="deadline" draggable="true"
+            title="${esc(ev.title)} (${fmtTimeVN(ev.start)}) · Kéo để đổi hạn nộp">
             <div class="cal-event-title">${edge}${fmtTimeVN(ev.start)} · ${esc(ev.title)}</div>
           </div>`;
         }
@@ -1219,12 +1195,14 @@
         const top = (startH - HOUR_START) * PX_PER_HOUR;
         const height = Math.max(24, (endH - startH) * PX_PER_HOUR - 2);
         return `
-          <div class="cal-event ${ev.css}" style="top:${top}px;height:${height}px"
+          <div class="cal-event ${ev.css} ${height<37?'event-short':height<66?'event-normal':'event-tall'}" style="top:${top}px;height:${height}px"
                data-ev-id="${esc(ev.id)}" data-ev-kind="${ev.kind}"
                draggable="${ev.draggable ? 'true' : 'false'}"
                title="${esc(ev.title)} (${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)})">
-            <div class="cal-event-title">${ev.raw.is_locked ? "🔒 " : ""}${esc(ev.title)}</div>
+            <div class="cal-event-title">${ev.kind==='fixed'?'▣ ':ev.kind==='completed'?'✓ ':ev.kind==='missed'?'⚠ ':ev.kind==='locked'?'🔒 ':ev.kind==='study'?'▤ ':''}${esc(ev.title)}</div>
             <div class="cal-event-time">${fmtTimeVN(ev.start)}–${fmtTimeVN(ev.end)}</div>
+            <div class="cal-event-kind">${ev.kind==='fixed'?'Lịch cố định':ev.kind==='completed'?'✓ Hoàn thành':ev.kind==='missed'?'⚠ Bỏ lỡ':ev.kind==='locked'?'Đã khóa':ev.kind==='proposal'?'Đề xuất':'Buổi tự học'}</div>
+            ${ev.draggable ? '<span class="event-resize-handle" data-resize title="Kéo để đổi thời lượng" aria-label="Kéo để đổi thời lượng"></span>' : ''}
           </div>
         `;
       }).join('');
@@ -1235,80 +1213,143 @@
     vp.innerHTML = `<div class="timegrid-wrap">${headHtml}<div class="timegrid-body" style="grid-template-columns:${colTemplate}">${axisHtml}${colsHtml}</div></div>`;
   }
 
-  function openFixedEventModal(defaultDate = null, defaultStart = '09:00', defaultEnd = '11:00') {
-    const dateVal = defaultDate || state.calAnchorDate;
-    openModal('Thêm lịch cố định', `
-      <form id="fe-modal-form">
-        <div class="form-row">
-          <label>Tên buổi học hoặc sự kiện *</label>
-          <input name="title" class="input" required placeholder="Ví dụ: Lý thuyết OOP (Phòng F203)" />
+  function openCreateModal(date=state.calAnchorDate, start='09:00', end='10:00', selected='fixed') {
+    const activeTasks=(state.data?.tasks||[]).filter(t=>!['Done','Cancelled','Blocked'].includes(t.status) && t.estimated_minutes>0);
+    openModal('Tạo mới lịch', `
+      <form id="create-calendar-form">
+        <div class="create-kind-tabs" role="group" aria-label="Loại lịch">
+          <button type="button" class="kind-option" data-create-kind="fixed">▣ Lịch cố định</button>
+          <button type="button" class="kind-option" data-create-kind="study">▤ Buổi tự học</button>
+          <button type="button" class="kind-option" data-create-kind="deadline">⚑ Hạn chót</button>
         </div>
-        <div class="form-row">
-          <label>Ngày *</label>
-          <input name="date" type="date" class="input" required value="${dateVal}" />
+        <div id="create-task-link" class="form-row hidden"><label>Nhiệm vụ liên kết *</label>
+          <select name="task_link" class="input"><option value="new">+ Tạo nhiệm vụ mới</option>${activeTasks.map(t=>`<option value="${esc(t.id)}">${esc(t.title)} · còn ${t.remaining_minutes} phút</option>`).join('')}</select></div>
+        <div id="create-deadline-link" class="form-row hidden"><label>Nhiệm vụ liên kết</label><select name="deadline_link" class="input"><option value="new">+ Hạn chót mới</option>${(state.data?.tasks||[]).filter(t=>!['Done','Cancelled'].includes(t.status)).map(t=>`<option value="${esc(t.id)}">${esc(t.title)}</option>`).join('')}</select></div>
+        <div id="create-title-row" class="form-row"><label>Tiêu đề *</label><input name="title" class="input" placeholder="Tên sự kiện hoặc nhiệm vụ" required></div>
+        <div class="form-row"><label>Ngày *</label><input name="date" type="date" class="input" value="${esc(date)}" required></div>
+        <div class="form-grid-2" id="create-times">
+          <div class="form-row"><label id="create-start-label">Bắt đầu *</label><input name="start" type="time" class="input" value="${esc(start)}" required></div>
+          <div class="form-row" id="create-end-row"><label>Kết thúc *</label><input name="end" type="time" class="input" value="${esc(end)}"></div>
         </div>
-        <div class="form-grid-2">
-          <div class="form-row">
-            <label>Bắt đầu *</label>
-            <input name="start" type="time" class="input" required value="${defaultStart}" />
-          </div>
-          <div class="form-row">
-            <label>Kết thúc *</label>
-            <input name="end" type="time" class="input" required value="${defaultEnd}" />
-          </div>
+        <div id="create-recurrence" class="form-grid-2">
+          <div class="form-row"><label>Lặp lại</label><select name="repeat" class="input"><option value="none">Không lặp</option><option value="daily">Hằng ngày</option><option value="weekly">Hằng tuần</option></select></div>
+          <div class="form-row hidden" id="repeat-until-row"><label>Ngày kết thúc lặp *</label><input name="until" type="date" class="input"></div>
         </div>
-        <div class="btn-group mt-12">
-          <button type="submit" class="btn btn-primary">Lưu lịch cố định</button>
-          <button type="button" class="btn btn-outline" id="btn-cancel-fe">Hủy</button>
-        </div>
-      </form>
-    `);
-    document.getElementById('btn-cancel-fe').onclick = closeModal;
-    document.getElementById('fe-modal-form').onsubmit = async (ev) => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      const startSec = vnDateToUtcSec(fd.get('date'), fd.get('start'));
-      const endSec = vnDateToUtcSec(fd.get('date'), fd.get('end'));
-      const res = await apiPost('/api/op', {
-        op: 'fixed_event_create',
-        fixed_event: {
-          id: 'FE_' + (Date.now() % 1000000),
-          title: String(fd.get('title')).trim(),
-          start_utc_seconds: startSec,
-          end_utc_seconds: endSec,
-        },
-      });
-      if (!res.ok) {
-        toast(friendlyError(res.error, res.error_code), 'error');
-        return;
+        <div id="create-estimate-row" class="form-row hidden"><label>Thời lượng chuẩn bị dự kiến (phút)</label><input name="estimate" type="number" min="0" step="1" class="input" value="0"><span class="muted small">Để 0 nếu chỉ cần nhắc hạn nộp.</span></div>
+        <p id="create-kind-hint" class="muted small"></p>
+        <div class="btn-group mt-12"><button type="submit" class="btn btn-primary">Tạo lịch</button><button type="button" class="btn btn-outline" id="create-cancel">Hủy</button></div>
+      </form>`);
+    const form=document.getElementById('create-calendar-form');
+    let kind=selected;
+    function syncKind() {
+      for(const btn of form.querySelectorAll('[data-create-kind]')) {
+        const active=btn.dataset.createKind===kind;
+        btn.classList.toggle('active',active); btn.setAttribute('aria-pressed',String(active));
       }
-      closeModal();
-      toast('Đã thêm lịch cố định.', 'success');
-      await loadState(true);
+      const show=(id,visible)=>document.getElementById(id).classList.toggle('hidden',!visible);
+      const existing=(kind==='study' && form.elements.task_link.value!=='new') || (kind==='deadline' && form.elements.deadline_link.value!=='new');
+      show('create-task-link',kind==='study'); show('create-deadline-link',kind==='deadline'); show('create-title-row',!existing);
+      form.elements.title.required=!existing;
+      show('create-end-row',kind!=='deadline'); form.elements.end.required=kind!=='deadline';
+      document.getElementById('create-start-label').textContent=kind==='deadline'?'Giờ hạn nộp *':'Bắt đầu *';
+      show('create-recurrence',kind==='fixed');
+      const repeat=kind==='fixed' && form.elements.repeat.value!=='none';
+      show('repeat-until-row',repeat); form.elements.until.required=repeat;
+      show('create-estimate-row',kind==='deadline'&&!existing);
+      document.getElementById('create-kind-hint').textContent=kind==='fixed'?'Lịch cố định không bị hệ thống tự ý thay đổi.':kind==='study'?'Buổi học được liên kết với nhiệm vụ và kiểm tra trùng lịch.':'Hạn chót là một mốc thời gian, không chiếm chỗ trên lịch.';
+    }
+    form.querySelectorAll('[data-create-kind]').forEach(btn=>btn.onclick=()=>{kind=btn.dataset.createKind;syncKind();});
+    form.elements.task_link.onchange=syncKind; form.elements.deadline_link.onchange=syncKind; form.elements.repeat.onchange=syncKind;
+    document.getElementById('create-cancel').onclick=closeModal; syncKind();
+    form.onsubmit=async ev=>{
+      ev.preventDefault();
+      const fd=new FormData(form), title=String(fd.get('title')||'').trim();
+      const startSec=vnDateToUtcSec(fd.get('date'),fd.get('start'));
+      const endSec=vnDateToUtcSec(fd.get('date'),fd.get('end'));
+      if(kind!=='deadline' && endSec<=startSec) return toast('Giờ kết thúc phải lớn hơn giờ bắt đầu.','error');
+      let payload;
+      if(kind==='fixed') {
+        const rule=fd.get('repeat');
+        payload={op:'fixed_event_create',fixed_event:{id:uniqueId('FE'),title,start_utc_seconds:startSec,end_utc_seconds:endSec,repeat_rule:rule}};
+        if(rule!=='none') payload.fixed_event.repeat_until_utc_seconds=vnDateToUtcSec(fd.get('until'),'23:59');
+      } else if(kind==='deadline') {
+        const mins=Number(fd.get('estimate'));
+        const existingTask=taskTitleMap().get(fd.get('deadline_link'));
+        payload=existingTask?{op:'deadline_move',task_id:existingTask.id,deadline_utc_seconds:startSec}:{op:'task_create',task:{id:uniqueId('T'),title,status:'Todo',priority:'Mid',estimated_minutes:mins,remaining_minutes:mins,deadline_only:mins===0,deadline_utc_seconds:startSec,dependencies:[]}};
+      } else {
+        const newTask=fd.get('task_link')==='new', tid=newTask?uniqueId('T'):fd.get('task_link');
+        payload={op:'session_create',study_session:{id:uniqueId('S'),task_id:tid,start_utc_seconds:startSec,end_utc_seconds:endSec}};
+        if(newTask) {
+          const mins=Math.round((endSec-startSec)/60);
+          payload.new_task={id:tid,title,status:'Todo',priority:'Mid',estimated_minutes:mins,remaining_minutes:mins,dependencies:[]};
+        }
+      }
+      const submit=form.querySelector('[type="submit"]'); submit.disabled=true;
+      const res=await apiPost('/api/op',payload);
+      if(!res.ok){submit.disabled=false;return toast(friendlyError(res.error, res.error_code, res.user_message),'error');}
+      state.recoveryPreview=null; closeModal(); await loadState(true); toast('Đã tạo lịch.','success');
     };
+  }
+
+  function openFixedEventModal(date=null,start='09:00',end='11:00') {
+    openCreateModal(date||state.calAnchorDate,start,end);
+  }
+
+  function openFixedEdit(fe, start=fe.start_utc_seconds, end=fe.end_utc_seconds) {
+    const recurring=Boolean(fe.series_id);
+    openModal('Chỉnh sửa lịch cố định', `<form id="fixed-edit-form">
+      <div class="pill pill-primary">▣ Lịch cố định ${recurring?'· Lặp '+(fe.repeat_rule==='daily'?'hằng ngày':'hằng tuần'):''}</div>
+      <div class="form-row mt-12"><label>Tiêu đề *</label><input name="title" class="input" required value="${esc(fe.title)}"></div>
+      <div class="form-row"><label>Ngày *</label><input name="date" type="date" class="input" required value="${localDay(start)}"></div>
+      <div class="form-grid-2"><div class="form-row"><label>Bắt đầu *</label><input name="start" type="time" class="input" required value="${fmtTimeVN(start)}"></div>
+      <div class="form-row"><label>Kết thúc *</label><input name="end" type="time" class="input" required value="${fmtTimeVN(end)}"></div></div>
+      ${recurring?`<div class="form-row"><label>Áp dụng thay đổi cho</label><select name="scope" class="input"><option value="single">Chỉ buổi này</option><option value="series">Cả chuỗi</option></select><span class="muted small">Kết thúc lặp: ${fmtDateTimeVN(fe.repeat_until_utc_seconds)}</span></div>`:''}
+      <div class="btn-group mt-12"><button type="submit" class="btn btn-primary">Lưu thay đổi</button><button type="button" class="btn btn-danger btn-sm" id="btn-del-fe">Xóa sự kiện</button><button type="button" class="btn btn-outline" id="btn-close-ev">Hủy</button></div>
+      <div id="fixed-delete-confirm" class="hidden ux-overdue mt-12">Xóa lịch đã chọn? Thao tác không thể hoàn tác.<div class="btn-group mt-8"><button type="button" id="fixed-delete-yes" class="btn btn-danger btn-sm">Xác nhận xóa</button><button type="button" id="fixed-delete-no" class="btn btn-outline btn-sm">Giữ lại</button></div></div>
+      </form>`);
+    const form=document.getElementById('fixed-edit-form');
+    document.getElementById('btn-close-ev').onclick=closeModal;
+    document.getElementById('btn-del-fe').onclick=()=>document.getElementById('fixed-delete-confirm').classList.remove('hidden');
+    document.getElementById('fixed-delete-no').onclick=()=>document.getElementById('fixed-delete-confirm').classList.add('hidden');
+    document.getElementById('fixed-delete-yes').onclick=async()=>{
+      const scope=form.elements.scope?.value||'single';
+      const res=await apiPost('/api/op',{op:'fixed_event_delete',event_id:fe.id,scope});
+      if(!res.ok)return toast(friendlyError(res.error, res.error_code, res.user_message),'error');
+      closeModal();state.recoveryPreview=null;await loadState(true);toast('Đã xóa lịch.','success');
+    };
+    form.onsubmit=async ev=>{
+      ev.preventDefault();const fd=new FormData(form);
+      await saveTimeChange(fe,'fixed',vnDateToUtcSec(fd.get('date'),fd.get('start')),vnDateToUtcSec(fd.get('date'),fd.get('end')),false,fd.get('scope')||'single',String(fd.get('title')).trim(),true);
+    };
+  }
+
+  async function saveTimeChange(raw,kind,start,end,resize=false,scope='single',title=raw.title,close=false) {
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start){toast('Giờ kết thúc phải lớn hơn giờ bắt đầu.','error');return false;}
+    const payload=kind==='fixed'?{op:'fixed_event_update',event_id:raw.id,scope,fixed_event:{title,start_utc_seconds:start,end_utc_seconds:end}}
+      :{op:resize?'session_resize':'session_move',session_id:raw.id,start_utc_seconds:start,end_utc_seconds:end};
+    const res=await apiPost('/api/op',payload);
+    if(!res.ok){toast(friendlyError(res.error, res.error_code, res.user_message),'error');renderCalendar();return false;}
+    if(close)closeModal();state.recoveryPreview=null;await loadState(true);toast('Đã cập nhật lịch.','success');return true;
+  }
+
+  async function saveDeadlineChange(task, deadline) {
+    if (!Number.isFinite(deadline) || deadline === task.deadline_utc_seconds) return;
+    const res = await apiPost('/api/op', {op:'deadline_move', task_id:task.id, deadline_utc_seconds:deadline});
+    if (!res.ok) {
+      toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
+      renderCalendar();
+      return;
+    }
+    state.recoveryPreview = null;
+    await loadState(true);
+    toast('Đã cập nhật hạn nộp: ' + fmtDateTimeVN(deadline) + '.', 'success');
   }
 
   function openEventDetailModal(evId, evKind) {
     const d = state.data;
     if (evKind === 'fixed') {
-      const fe = (d.schedule?.fixed_events || []).find(x => x.id === evId);
-      if (!fe) return;
-      openModal('Chi tiết lịch cố định', `
-        <p><strong>${esc(fe.title)}</strong></p>
-        <p class="muted">Thời gian: ${fmtDateTimeVN(fe.start_utc_seconds)} – ${fmtTimeVN(fe.end_utc_seconds)}</p>
-        <div class="btn-group mt-12">
-          <button id="btn-del-fe" class="btn btn-danger btn-sm">Xóa sự kiện</button>
-          <button id="btn-close-ev" class="btn btn-outline btn-sm">Đóng</button>
-        </div>
-      `);
-      document.getElementById('btn-close-ev').onclick = closeModal;
-      document.getElementById('btn-del-fe').onclick = async () => {
-        const res = await apiPost('/api/op', { op: 'fixed_event_delete', event_id: fe.id });
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
-        closeModal();
-        toast('Đã xóa lịch cố định.', 'success');
-        await loadState(true);
-      };
+      const fe=(d.schedule?.fixed_events||[]).find(x=>x.id===evId);
+      if(fe)openFixedEdit(fe);
       return;
     }
 
@@ -1320,13 +1361,21 @@
     }
 
     if (evKind === 'deadline') {
-      const tid = evId.replace(/^DL-/, '');
-      const t = (d.tasks || []).find(x => x.id === tid);
-      if (!t) return;
-      openModal('Hạn nộp nhiệm vụ', `
-        <p><strong>${esc(t.title)}</strong>${t.course_id ? ` (${esc(t.course_id)})` : ''}</p>
-        <p class="muted">Hạn nộp: ${fmtDateTimeVN(t.deadline_utc_seconds)} · Còn lại: ${t.remaining_minutes}/${t.estimated_minutes} phút</p>
-      `);
+      const t=(d.tasks||[]).find(x=>x.id===evId.replace(/^DL-/,''));
+      if(!t)return;
+      openModal('Hạn chót nhiệm vụ',`<div class="pill pill-danger">⚑ Hạn chót</div>
+        <h3 class="mt-12">${esc(t.title)}</h3><p>Hạn nộp: <strong>${fmtDateTimeVN(t.deadline_utc_seconds)}</strong></p>
+        <p>Trạng thái: <strong>${esc(labelStatus(t.status))}</strong></p>
+        ${t.estimated_minutes>0?`<p class="muted">Đã chuẩn bị: ${t.estimated_minutes-t.remaining_minutes} phút · Còn lại: ${t.remaining_minutes} phút</p>`:'<p class="muted">Nhiệm vụ chỉ có hạn nộp, không lên lịch tự học.</p>'}
+        <label class="check-row"><input type="checkbox" class="check-box" id="deadline-complete" ${t.status==='Done'?'checked':''}> Đã hoàn thành nhiệm vụ</label>
+        <button class="btn btn-outline mt-12" id="deadline-edit">Chỉnh sửa nhiệm vụ</button>`);
+      document.getElementById('deadline-edit').onclick=()=>openTaskModal(t);
+      document.getElementById('deadline-complete').onchange=async ev=>{
+        const cb=ev.target;cb.disabled=true;
+        const res=await apiPost('/api/op',{op:'task_update',task:{...t,status:cb.checked?'Done':'Todo'}});
+        if(!res.ok){cb.checked=!cb.checked;cb.disabled=false;return toast(friendlyError(res.error, res.error_code, res.user_message),'error');}
+        state.recoveryPreview=null;await loadState(true);openEventDetailModal(evId,'deadline');toast('Đã cập nhật nhiệm vụ.','success');
+      };
       return;
     }
 
@@ -1340,8 +1389,9 @@
       ${ss.recovered_from_session_id ? `<p class="muted small">Đây là buổi học bù cho một buổi đã bỏ lỡ trước đó.</p>` : ''}
       <div class="btn-group mt-12">
         <button class="btn btn-primary btn-sm" data-ss-set="Completed">Hoàn thành</button>
-        <button class="btn btn-outline btn-sm" data-ss-set="Missed">Đánh dấu bỏ lỡ</button>
+        <button class="btn btn-outline btn-sm" data-ss-set="Missed" ${ss.end_utc_seconds>Date.now()/1000?'disabled':''}>Đánh dấu bỏ lỡ</button>
         <button class="btn btn-outline btn-sm" data-ss-set="Planned">Đặt lại Đang chờ</button>
+        <button class="btn btn-outline btn-sm" data-ss-set="Cancelled">Hủy buổi học</button>
         <button class="btn btn-outline btn-sm" id="btn-ss-lock">${ss.is_locked ? 'Mở khóa' : 'Khóa buổi học'}</button>
       </div>
     `);
@@ -1350,7 +1400,7 @@
         const res = await apiPost('/api/op', {
           op: 'session_update_status', session_id: ss.id, status: btn.dataset.ssSet,
         });
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
         closeModal();
         toast(`Đã chuyển trạng thái sang "${labelStatus(btn.dataset.ssSet)}".`, 'success');
         await loadState(true);
@@ -1360,7 +1410,7 @@
       const res = await apiPost('/api/op', {
         op: 'session_update_status', session_id: ss.id, status: ss.status, is_locked: !ss.is_locked,
       });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       closeModal();
       toast(!ss.is_locked ? 'Đã khóa buổi học.' : 'Đã mở khóa buổi học.', 'success');
       await loadState(true);
@@ -1372,8 +1422,8 @@
     const sessions = state.data?.schedule?.study_sessions || [];
     const tMap = taskTitleMap();
 
-    const planned = sessions.filter(s => s.status === 'Planned');
-    const missed = sessions.filter(s => s.status === 'Missed');
+    const planned = sessions.filter(s => s.status === 'Planned' && s.end_utc_seconds<=Date.now()/1000);
+    const missed = sessions.filter(s => s.status === 'Missed' && !hasRecovery(s,sessions));
 
     const selMiss = document.getElementById('sel-session-to-miss');
     selMiss.innerHTML = planned.length
@@ -1397,7 +1447,7 @@
     }
     box.classList.remove('hidden');
     const status = rec.proposal?.status || 'NeedsConfirmation';
-    const valid = rec.validation?.valid !== false;
+    const valid = rec.validation?.valid !== false && rec.recovered_minutes > 0;
     document.getElementById('recovery-metrics').innerHTML = `
       <span class="pill pill-offline">Cần bù: ${rec.missed_minutes || 0} phút</span>
       <span class="pill pill-online">Đã xếp bù: ${rec.recovered_minutes || 0} phút</span>
@@ -1414,8 +1464,10 @@
     document.getElementById('recovery-after-list').innerHTML = fmtList(rec.proposal?.proposed_schedule?.study_sessions || []);
     const notes = (rec.proposal?.reasons || []).map(translateReason).filter(Boolean);
     document.getElementById('recovery-validation-note').innerHTML =
-      `<strong>Kiểm tra xung đột:</strong> ${valid ? 'Hợp lệ, không phát hiện xung đột với lịch cố định và buổi đã khóa.' : 'Không đủ thời gian để hoàn thành tất cả nhiệm vụ trước hạn.'}` +
-      (notes.length ? `<div class="muted">${notes.map(esc).join(' · ')}</div>` : '');
+      `<strong>Kiểm tra xung đột:</strong> ${valid ? 'Hợp lệ, không phát hiện xung đột mới với lịch cố định và buổi đã khóa.' : 'Không đủ thời gian để hoàn thành tất cả nhiệm vụ trước hạn.'}` +
+      (notes.length ? `<div class="muted">${notes.map(esc).join(' · ')}</div>` : '') +
+      constraintFeedback(rec.blocking_feedback || [], 'error') +
+      constraintFeedback((rec.retained_conflicts || []).map(x => 'Xung đột có sẵn (giữ nguyên): ' + x), 'warning');
     document.getElementById('btn-commit-recovery').disabled = !valid || (status !== 'Scheduled' && status !== 'PartiallyScheduled');
   }
 
@@ -1487,6 +1539,68 @@
   }
 
   // ==================== ACTIONS & EVENT BINDINGS ====================
+  async function previewRecovery(id,fromOverview=false) {
+    const res=await apiPost('/api/op',{op:'recovery_preview',missed_session_id:id,study_window:state.data?.study_window,planning_days:14});
+    if(!res.ok)return toast(friendlyError(res.error, res.error_code, res.user_message),'error');
+    state.recoveryPreview=res;await loadState(true);
+    const valid=res.validation?.valid && res.recovered_minutes>0 && ['Scheduled','PartiallyScheduled'].includes(res.proposal?.status);
+    if(fromOverview){
+      const rows=(res.added_sessions||[]).map(x=>`<div class="check-row"><div class="check-body"><strong>${esc(taskTitleMap().get(x.task_id)?.title||'Buổi học bù')}</strong><div class="check-meta">${fmtDateTimeVN(x.start_utc_seconds)} – ${fmtTimeVN(x.end_utc_seconds)} · ${x.minutes} phút</div></div></div>`).join('');
+      const blockers=uniqueFeedback(res.blocking_feedback||[]);
+      const warnings=uniqueFeedback((res.retained_conflicts||[]).map(x=>'Xung đột có sẵn (giữ nguyên): '+x));
+      openModal('Đề xuất phục hồi',`<p>Buổi đã bỏ lỡ: <strong>${res.missed_minutes} phút</strong> · Đề xuất học bù: <strong>${res.recovered_minutes} phút</strong></p>
+        ${rows||'<p class="muted">Không tìm được lịch học bù phù hợp, hoặc nhiệm vụ đã đủ thời lượng.</p>'}
+        ${constraintFeedback(blockers,'error')}${constraintFeedback(warnings,'warning')}
+        <p class="muted small">Lịch cũ và hạn nộp được giữ nguyên. Chỉ lưu sau khi xác nhận.</p>
+        <div class="btn-group mt-12"><button id="overview-recovery-confirm" class="btn btn-primary" ${valid?'':'disabled'}>Xác nhận lịch học bù</button><button id="overview-recovery-reject" class="btn btn-outline">Hủy</button></div>`);
+      document.getElementById('overview-recovery-confirm').onclick=async()=>{if(await commitPendingProposal(res))closeModal();};
+      document.getElementById('overview-recovery-reject').onclick=async()=>{await apiPost('/api/proposal/reject');state.recoveryPreview=null;closeModal();await loadState(true);};
+    } else if (valid) {
+      toast('Đã tạo lịch học bù đề xuất.','success');
+    } else {
+      const blockers=uniqueFeedback(res.blocking_feedback||[]);
+      if (blockers.length) toast(blockers.join('\n'),'error');
+      else toast('Không có lịch học bù phù hợp.','warning');
+    }
+  }
+
+  async function previewTaskSchedule(task, button) {
+    const dataset=state.data?.dataset;
+    button.disabled=true;
+    await taskProposalCancel;
+    if(dataset!==state.data?.dataset){button.disabled=false;return;}
+    const res=await apiPost('/api/op',{op:'schedule_preview',task_id:task.id,
+      study_window:state.data?.study_window,planning_days:Number(document.getElementById('inp-plan-days').value||14)});
+    button.disabled=false;
+    if(dataset!==state.data?.dataset)return;
+    if(!res.ok)return toast(friendlyError(res.error,res.error_code,res.user_message),'error');
+    clearResultToasts();
+    await loadState(true);
+    const added=res.added_sessions||[], addedMinutes=added.reduce((sum,x)=>sum+x.minutes,0);
+    const missing=res.proposal?.unscheduled_tasks?.find(x=>x.task_id===task.id)?.missing_minutes||0;
+    const valid=res.validation?.valid && added.length>0 && ['Scheduled','PartiallyScheduled'].includes(res.proposal?.status);
+    const rows=added.map(x=>`<div class="check-row"><div class="check-body"><strong>${esc(task.title)}</strong><div class="check-meta">${fmtDateTimeVN(x.start_utc_seconds)} – ${fmtTimeVN(x.end_utc_seconds)} · ${x.minutes} phút</div></div></div>`).join('');
+    const blockers=uniqueFeedback(res.blocking_feedback||[]);
+    const prerequisiteFeedback=uniqueFeedback(res.task_feedback||[]);
+    // A prerequisite that prevents any proposal is a blocking message, not
+    // a soft warning. Prefer the Validator's precise explanation if supplied.
+    if(!valid && missing && !blockers.length)blockers.push(...prerequisiteFeedback);
+    const warnings=uniqueFeedback([...(valid?prerequisiteFeedback:[]),...(res.retained_conflicts||[]).map(x=>'Xung đột có sẵn (giữ nguyên): '+x)]);
+    openModal('Tạo lịch đề xuất',`<h3>${esc(task.title)}</h3>
+      <p><strong>${addedMinutes} phút đề xuất thêm</strong>${missing? ` · <span class="constraint-warning-text">Còn thiếu ${missing} phút</span>`:''}</p>
+      ${rows||(!blockers.length?`<p class="muted">${missing?'Chưa tìm được khoảng trống hợp lệ trước hạn nộp. Hãy điều chỉnh lịch hoặc nhiệm vụ tiên quyết.':'Nhiệm vụ đã có đủ thời lượng xếp lịch, không cần tạo trùng.'}</p>`:'')}
+      ${constraintFeedback(blockers,'error')}${constraintFeedback(warnings)}
+      <p class="muted small">Lịch hiện có và hạn nộp không thay đổi. Chỉ thêm các buổi đề xuất sau khi bạn xác nhận.</p>
+      <div class="btn-group mt-12"><button class="btn btn-primary" id="task-plan-confirm" ${valid?'':'disabled'}>Xác nhận lịch</button><button class="btn btn-outline" id="task-plan-cancel">Hủy</button></div>`);
+    taskProposalOpen=!!valid;
+    document.getElementById('task-plan-cancel').onclick=closeModal;
+    document.getElementById('task-plan-confirm').onclick=async ev=>{
+      ev.target.disabled=true;
+      if(await commitPendingProposal(res)){taskProposalOpen=false;closeModal();}
+      else ev.target.disabled=false;
+    };
+  }
+
   async function commitPendingProposal(sourceObj = null) {
     const pp = sourceObj || state.data?.pending_proposal;
     if (!pp || !pp.proposal?.proposed_schedule) {
@@ -1498,14 +1612,16 @@
       proposed_schedule: pp.proposal.proposed_schedule,
       study_window: pp.study_window || state.data?.study_window,
       recovery_links: pp.recovery_links || {},
+      ...(pp.task_id?{task_id:pp.task_id}:{}),
     });
     if (!res.ok) {
-      toast(friendlyError(res.error, res.error_code), 'error');
-      return;
+      toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
+      return false;
     }
     state.recoveryPreview = null;
     toast('Đã xác nhận và lưu lịch học thành công!', 'success');
     await loadState(true);
+    return true;
   }
 
   function readStudyWindowFromSidebar() {
@@ -1573,57 +1689,36 @@
     if (checklistAddBtn) checklistAddBtn.onclick = () => openTaskModal(null);
 
     const checklistEl = document.getElementById('overview-checklist');
-    if (checklistEl) {
-      checklistEl.addEventListener('change', async (ev) => {
-        const cb = ev.target.closest('input[data-check-task]');
-        if (!cb) return;
-        const taskId = cb.dataset.checkTask;
-        const t = (state.data?.tasks || []).find(x => x.id === taskId);
-        if (!t) return;
-        const row = cb.closest('.check-row');
-        const nextChecked = cb.checked;
-        const nextStatus = nextChecked ? 'Done' : 'Todo';
-        const nextRemaining = nextStatus === 'Done'
-          ? 0
-          : (t.remaining_minutes > 0 ? t.remaining_minutes : t.estimated_minutes);
-        cb.disabled = true;
-        row?.classList.add('is-busy');
-        const res = await apiPost('/api/op', {
-          op: 'task_update',
-          task: { ...t, status: nextStatus, remaining_minutes: nextRemaining },
-        });
-        if (!res.ok) {
-          cb.checked = !nextChecked;
-          cb.disabled = false;
-          row?.classList.remove('is-busy');
-          toast(friendlyError(res.error, res.error_code), 'error');
-          return;
-        }
-        toast(nextStatus === 'Done' ? 'Đã hoàn thành nhiệm vụ.' : 'Đã mở lại nhiệm vụ.', 'success');
-        await loadState(true);
-      });
-
-      checklistEl.addEventListener('click', (ev) => {
-        const openEl = ev.target.closest('[data-open-task]');
-        if (!openEl) return;
-        const t = (state.data?.tasks || []).find(x => x.id === openEl.dataset.openTask);
-        if (t) openTaskModal(t);
-      });
-    }
-
-    const overviewSessionsEl = document.getElementById('overview-sessions');
-    if (overviewSessionsEl) {
-      overviewSessionsEl.addEventListener('click', (ev) => {
-        const btn = ev.target.closest('[data-goto-tab]');
-        if (btn) switchTab(btn.dataset.gotoTab);
-      });
-    }
+    checklistEl.addEventListener('change', async ev => {
+      const cb=ev.target.closest('input[data-check-task],input[data-check-session]');
+      if (!cb) return;
+      const next=cb.checked;
+      cb.disabled=true;
+      const ssId=cb.dataset.checkSession, taskId=cb.dataset.checkTask;
+      const task=taskTitleMap().get(taskId);
+      const payload=ssId ? {op:'session_update_status',session_id:ssId,status:next?'Completed':'Planned'}
+        : {op:'task_update',task:{...task,status:next?'Done':'Todo'}};
+      const res=await apiPost('/api/op',payload);
+      if (!res.ok) {
+        cb.checked=!next; cb.disabled=false;
+        return toast(friendlyError(res.error, res.error_code, res.user_message),'error');
+      }
+      state.recoveryPreview=null;
+      await loadState(true);
+      toast(next?'Đã đánh dấu hoàn thành.':'Đã khôi phục trạng thái.','success');
+    });
+    checklistEl.addEventListener('click',ev=>{
+      const recover=ev.target.closest('[data-recover-session]');
+      if (recover) return previewRecovery(recover.dataset.recoverSession,true);
+      const item=ev.target.closest('[data-open-event]');
+      if (item) openEventDetailModal(item.dataset.openEvent,item.dataset.kind);
+    });
 
     // Tab 1: Assistant Mode & Datasets
     document.getElementById('sel-backend').onchange = async (ev) => {
       const val = ev.target.value;
       const res = await apiPost('/api/config/backend', { backend: val, save_env: false });
-      if (!res.ok) toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       else toast(`Đã chuyển sang "${BACKEND_LABELS[val] || val}".`, 'success');
       await loadState(true);
     };
@@ -1691,7 +1786,7 @@
         const body = Object.fromEntries(fd.entries());
         body.save_env = true;
         const res = await apiPost('/api/config/backend', body);
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
         closeModal();
         toast('Đã lưu cấu hình kết nối.', 'success');
         await loadState(true);
@@ -1703,7 +1798,7 @@
         state.recoveryPreview = null;
         state.draggingSession = null;
         const res = await apiPost('/api/dataset', { dataset: btn.dataset.dataset, reseed: false });
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
         state.data = res;
         syncStudyWindowInputs(res.study_window);
         renderHeader(); renderOverview(); renderChat(); renderTasks(); renderCalendar(); renderRecoveryTab(); renderAdvancedDrawer();
@@ -1715,7 +1810,7 @@
       const ds = state.data?.dataset;
       if (!ds || ds === 'primary') return;
       const res = await apiPost('/api/dataset', { dataset: ds, reseed: true });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       state.data = res;
       state.draggingSession = null;
       state.recoveryPreview = null;
@@ -1744,7 +1839,7 @@
       }
       const b64 = await fileToBase64(file);
       const res = await apiPost('/api/upload', { filename: file.name, content_base64: b64, extract: false });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       state.chatAttachment = { name: file.name, kind: res.kind, text: res.text || '', uploaded_path: res.uploaded_path };
       const pv = document.getElementById('chat-upload-preview');
       pv.classList.remove('hidden');
@@ -1838,6 +1933,12 @@
     document.getElementById('task-filter-priority').onchange = renderTasks;
 
     document.getElementById('tasks-tbody').onclick = async (ev) => {
+      const planBtn=ev.target.closest('[data-task-plan]');
+      if(planBtn){
+        const t=(state.data?.tasks||[]).find(x=>x.id===planBtn.dataset.taskPlan);
+        if(t && !planBtn.disabled)await previewTaskSchedule(t,planBtn);
+        return;
+      }
       const editBtn = ev.target.closest('[data-task-edit]');
       if (editBtn) {
         const t = (state.data?.tasks || []).find(x => x.id === editBtn.dataset.taskEdit);
@@ -1851,10 +1952,12 @@
         const nextStatus = t.status === 'Done' ? 'Todo' : 'Done';
         const res = await apiPost('/api/op', {
           op: 'task_update',
-          task: { ...t, status: nextStatus, remaining_minutes: nextStatus === 'Done' ? 0 : t.estimated_minutes },
+          task: { ...t, status: nextStatus },
         });
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
+        state.recoveryPreview = null;
         await loadState(true);
+        toast(nextStatus === 'Done' ? 'Đã đánh dấu hoàn thành nhiệm vụ.' : 'Đã mở lại nhiệm vụ.', 'success');
         return;
       }
       const delBtn = ev.target.closest('[data-task-del]');
@@ -1863,7 +1966,7 @@
         if (res.error_code === 'TASK_IN_USE') {
           return toast(`Hãy gỡ phụ thuộc trước khi xóa. Nhiệm vụ đang phụ thuộc: ${res.dependents.join(', ')}.`, 'error');
         }
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
         toast('Đã xóa nhiệm vụ.', 'success');
         await loadState(true);
       }
@@ -1942,7 +2045,7 @@
       const text = document.getElementById('extract-text-input').value.trim();
       if (!text) return toast('Hãy nhập nội dung cần trích xuất.', 'error');
       const res = await apiPost('/api/op', { op: 'extract_text', text });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       appendExtractedItems(res.items);
       toast(`Đã trích xuất ${res.items?.length || 0} mục — hãy kiểm tra lại trước khi lưu.`, 'success');
     };
@@ -1965,9 +2068,9 @@
       const res = await apiPost('/api/upload', { filename: uploadName, content_base64: b64, extract: true });
       if (!res.ok) {
         if (isImg) {
-          prev.innerHTML = `<div class="small" style="color:var(--red)">Lỗi trích xuất ảnh (${esc(uploadName)}): ${esc(friendlyError(res.error, res.error_code))}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
+          prev.innerHTML = `<div class="small" style="color:var(--red)">Lỗi trích xuất ảnh (${esc(uploadName)}): ${esc(friendlyError(res.error, res.error_code, res.user_message))}</div><img src="data:${file.type || 'image/png'};base64,${b64}" alt="Xem trước ảnh thời khóa biểu" />`;
         }
-        return toast(friendlyError(res.error, res.error_code), 'error');
+        return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       }
       if (isImg) {
         const modelTag = res.model ? ` (${res.model})` : '';
@@ -2044,7 +2147,7 @@
         for (const [i, request] of requests.entries()) {
           const res = await apiPost('/api/op', request);
           if (res.ok) saved.add(rows[i]);
-          else rows[i].error = friendlyError(res.error, res.error_code);
+          else rows[i].error = friendlyError(res.error, res.error_code, res.user_message);
         }
       } finally {
         state.extractRows = state.extractRows.filter(r => !saved.has(r));
@@ -2096,11 +2199,13 @@
     document.getElementById('cal-prev').onclick = () => {
       const step = state.calView === 'day' ? -1 : state.calView === 'week' ? -7 : -30;
       state.calAnchorDate = addDaysStr(state.calAnchorDate, step);
+      const [y,m]=state.calAnchorDate.split('-').map(Number);state.miniMonth={year:y,month:m-1};
       renderCalendar();
     };
     document.getElementById('cal-next').onclick = () => {
       const step = state.calView === 'day' ? 1 : state.calView === 'week' ? 7 : 30;
       state.calAnchorDate = addDaysStr(state.calAnchorDate, step);
+      const [y,m]=state.calAnchorDate.split('-').map(Number);state.miniMonth={year:y,month:m-1};
       renderCalendar();
     };
     document.querySelectorAll('.seg-btn').forEach(btn => {
@@ -2121,13 +2226,19 @@
       const win = readStudyWindowFromSidebar();
       const days = Number(document.getElementById('inp-plan-days').value || 14);
       const res = await apiPost('/api/op', { op: 'schedule_preview', study_window: win, planning_days: days });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       const st = res.proposal?.status;
-      if (st === 'Infeasible') {
-        toast('Không đủ thời gian để hoàn thành tất cả nhiệm vụ trước hạn.', 'error');
+      const blockers=uniqueFeedback(res.blocking_feedback||[]);
+      if (blockers.length) toast(blockers.join('\n'),'error');
+      else if (st === 'Infeasible' || !res.added_sessions?.length) {
+        toast(st === 'Infeasible'?'Không tìm được khoảng trống hợp lệ để xếp lịch.':'Không có buổi học mới cần xếp lịch.', 'warning');
+      } else if (res.validation?.valid === false) {
+        toast('Lịch đề xuất chưa hợp lệ. Hãy kiểm tra lại cấu hình hoặc lịch hiện có.', 'error');
       } else {
-        toast('Đã tạo lịch đề xuất — hãy kiểm tra và bấm Xác nhận để lưu.', 'success');
+        clearResultToasts();
       }
+      // A valid preview already has a persistent banner and confirm button;
+      // do not repeat its result as a second toast.
       await loadState(true);
     };
 
@@ -2142,7 +2253,7 @@
       const scope = document.getElementById('sel-ics-scope').value;
       const filename = `eduschedule_${scope}.ics`;
       const res = await apiPost('/api/op', { op: 'export_ics', scope, filename });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       document.getElementById('ics-result-note').innerHTML =
         `Đã tạo tệp lịch <strong>${esc(res.filename)}</strong>. <a href="/api/files/download?filename=${encodeURIComponent(res.filename)}" download>Tải lại tệp</a>`;
       toast('Đã xuất tệp lịch (.ics) thành công.', 'success');
@@ -2152,67 +2263,123 @@
       a.click();
     };
 
-    // Calendar click + Drag & Drop
-    const calVp = document.getElementById('calendar-viewport');
-    calVp.onclick = (ev) => {
-      const evEl = ev.target.closest('[data-ev-id]');
-      if (evEl) {
-        openEventDetailModal(evEl.dataset.evId, evEl.dataset.evKind);
-        return;
-      }
-      const col = ev.target.closest('[data-day-col]');
-      if (col) {
-        const rect = col.getBoundingClientRect();
-        const relY = Math.max(0, ev.clientY - rect.top);
-        const h = Math.min(HOUR_END - 1, HOUR_START + Math.floor(relY / PX_PER_HOUR));
-        openFixedEventModal(col.dataset.dayCol, `${pad2(h)}:00`, `${pad2(Math.min(23, h + 1))}:00`);
-      }
+    // Calendar: native drag for moving, pointer gestures for resize/selection.
+    const calVp=document.getElementById('calendar-viewport');
+    let pointer=null, suppressClickUntil=0;
+    const snap=minutes=>Math.round(minutes/15)*15;
+    const minuteAt=(col,y)=>Math.max(HOUR_START*60,Math.min(HOUR_END*60,snap(HOUR_START*60+(y-col.getBoundingClientRect().top)*60/PX_PER_HOUR)));
+    const findRaw=el=>el.dataset.evKind==='deadline'
+      ? (state.data?.tasks||[]).find(x=>`DL-${x.id}`===el.dataset.evId)
+      : el.dataset.evKind==='fixed'
+        ? (state.data?.schedule?.fixed_events||[]).find(x=>x.id===el.dataset.evId)
+        : (state.data?.schedule?.study_sessions||[]).find(x=>x.id===el.dataset.evId);
+    const canEdit=(raw,kind)=>raw && (kind==='deadline' || kind==='fixed'||(!raw.is_locked && raw.status==='Planned' && raw.end_utc_seconds>Date.now()/1000));
+    calVp.onclick=ev=>{
+      if(Date.now()<suppressClickUntil && ev.detail>0){suppressClickUntil=0;return;}
+      const el=ev.target.closest('[data-ev-id]');
+      if(el)return openEventDetailModal(el.dataset.evId,el.dataset.evKind);
+      const col=ev.target.closest('[data-day-col]');
+      if(col){const m=Math.min(HOUR_END*60-15,minuteAt(col,ev.clientY));return openCreateModal(col.dataset.dayCol,minsToTimeInput(m),minsToTimeInput(Math.min(m+60,HOUR_END*60)));}
+      const cell=ev.target.closest('[data-day-cell]');
+      if(cell)openCreateModal(cell.dataset.dayCell);
     };
-
-    calVp.addEventListener('dragstart', (ev) => {
-      const el = ev.target.closest('.cal-event[draggable="true"]');
-      if (!el) return;
-      const ss = (state.data?.schedule?.study_sessions || []).find(x => x.id === el.dataset.evId);
-      if (!ss || ss.is_locked || ss.status !== 'Planned') {
+    calVp.addEventListener('dragstart',ev=>{
+      const el=ev.target.closest('[data-ev-id]');
+      if(!el || pointer || ev.target.closest('[data-resize]')){ev.preventDefault();return;}
+      const raw=findRaw(el),kind=el.dataset.evKind;
+      if(!canEdit(raw,kind) || !el.draggable){
         ev.preventDefault();
+        if(raw?.is_locked)toast(friendlyError('', 'LOCKED'), 'error');
         return;
       }
-      state.draggingSession = {
-        session: ss,
-        dataset: state.data.dataset,
-        offsetY: ev.clientY - el.getBoundingClientRect().top,
-      };
-      ev.dataTransfer.effectAllowed = 'move';
-      ev.dataTransfer.setData('text/plain', ss.id);
+      const col=el.closest('[data-day-col]'), cell=el.closest('[data-day-cell]');
+      if(!col && !(cell && kind==='deadline')){ev.preventDefault();return;}
+      const top=el.getBoundingClientRect().top;
+      state.draggingSession={raw,kind,dataset:state.data.dataset,offsetY:ev.clientY-top,
+        visualTop:col?top-col.getBoundingClientRect().top:null};
+      el.classList.add('is-dragging');ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',raw.id);
     });
-    calVp.addEventListener('dragend', () => { state.draggingSession = null; });
-    calVp.addEventListener('dragover', (ev) => {
-      if (state.draggingSession && ev.target.closest('[data-day-col]')) ev.preventDefault();
+    calVp.addEventListener('dragend',()=>{state.draggingSession=null;calVp.querySelectorAll('.is-dragging').forEach(e=>e.classList.remove('is-dragging'));});
+    calVp.addEventListener('dragover',ev=>{
+      const drag=state.draggingSession;
+      if(drag&&(ev.target.closest('[data-day-col]')||(drag.kind==='deadline'&&ev.target.closest('[data-day-cell]')))){
+        ev.preventDefault();ev.dataTransfer.dropEffect='move';
+      }
     });
-    calVp.addEventListener('drop', async (ev) => {
-      const col = ev.target.closest('[data-day-col]');
-      if (!col || !state.draggingSession) return;
-      ev.preventDefault();
-      const drag = state.draggingSession;
-      state.draggingSession = null;
-      if (drag.dataset !== state.data?.dataset) return;
-      const ss = drag.session;
-      const durationSec = ss.end_utc_seconds - ss.start_utc_seconds;
-      const rect = col.getBoundingClientRect();
-      const relY = Math.max(0, ev.clientY - rect.top - drag.offsetY);
-      const minsFromStart = Math.round(((relY / PX_PER_HOUR) * 60) / 30) * 30;
-      const startMins = HOUR_START * 60 + minsFromStart;
-      const newStart = vnDateToUtcSec(col.dataset.dayCol, minsToTimeInput(startMins));
-      const newEnd = newStart + durationSec;
-      const res = await apiPost('/api/op', {
-        op: 'session_move', session_id: ss.id, start_utc_seconds: newStart, end_utc_seconds: newEnd,
-      });
-      if (!res.ok) {
-        toast(friendlyError(res.error, res.error_code), 'error');
+    calVp.addEventListener('drop',async ev=>{
+      const col=ev.target.closest('[data-day-col]'),cell=ev.target.closest('[data-day-cell]'),drag=state.draggingSession;
+      if(!drag||(!col&&!(cell&&drag.kind==='deadline')))return;
+      ev.preventDefault();state.draggingSession=null;suppressClickUntil=Date.now()+150;
+      calVp.querySelectorAll('.is-dragging').forEach(e=>e.classList.remove('is-dragging'));
+      if(drag.dataset!==state.data?.dataset)return;
+      if(drag.kind==='deadline'){
+        const old=drag.raw.deadline_utc_seconds, date=col?.dataset.dayCol || cell.dataset.dayCell;
+        // Month view changes only the date. With a horizontal move in the
+        // time grid preserve exact time even for a clamped/stacked red marker.
+        const shiftedTop=col?ev.clientY-drag.offsetY-col.getBoundingClientRect().top:null;
+        const sameHeight=col&&drag.visualTop!==null&&Math.abs(shiftedTop-drag.visualTop)<4;
+        const clock=(!col||sameHeight)?fmtTimeVN(old):minsToTimeInput(minuteAt(col,ev.clientY-drag.offsetY));
+        await saveDeadlineChange(drag.raw,vnDateToUtcSec(date,clock));
         return;
       }
-      toast('Đã cập nhật thời gian buổi học.', 'success');
-      await loadState(true);
+      const start=vnDateToUtcSec(col.dataset.dayCol,minsToTimeInput(minuteAt(col,ev.clientY-drag.offsetY)));
+      const end=start+drag.raw.end_utc_seconds-drag.raw.start_utc_seconds;
+      if(start===drag.raw.start_utc_seconds)return;
+      if(drag.kind==='fixed'&&drag.raw.series_id)return openFixedEdit(drag.raw,start,end);
+      await saveTimeChange(drag.raw,drag.kind,start,end);
+    });
+    calVp.addEventListener('pointerdown',ev=>{
+      if(ev.button!==0)return;
+      const el=ev.target.closest('.cal-event'),col=ev.target.closest('[data-day-col]');
+      if(!col)return;
+      if(el && !ev.target.closest('[data-resize]'))return;
+      if(el){
+        const raw=findRaw(el),kind=el.dataset.evKind;
+        if(!canEdit(raw,kind))return;
+        ev.preventDefault();
+        pointer={id:ev.pointerId,col,el,raw,kind,y:ev.clientY,originalHeight:el.style.height,mode:'resize',dataset:state.data.dataset};
+      }else{
+        pointer={id:ev.pointerId,col,y:ev.clientY,from:Math.min(HOUR_END*60-15,minuteAt(col,ev.clientY)),mode:'select',dataset:state.data.dataset};
+      }
+      calVp.setPointerCapture(ev.pointerId);
+    });
+    calVp.addEventListener('pointermove',ev=>{
+      if(!pointer || pointer.id!==ev.pointerId)return;
+      const p=pointer;
+      if(Math.abs(ev.clientY-p.y)<4&&!p.moved)return;
+      p.moved=true;
+      if(p.mode==='resize'){
+        const delta=snap((ev.clientY-p.y)*60/PX_PER_HOUR)*60;
+        p.newEnd=Math.max(p.raw.start_utc_seconds+900,Math.min(vnDateToUtcSec(p.col.dataset.dayCol,minsToTimeInput(HOUR_END*60)),p.raw.end_utc_seconds+delta));
+        p.el.style.height=Math.max(16,(p.newEnd-p.raw.start_utc_seconds)/3600*PX_PER_HOUR)+'px';
+        p.el.classList.add('is-resizing');
+      } else {
+        if(!p.ghost){p.ghost=document.createElement('div');p.ghost.className='calendar-selection';p.col.appendChild(p.ghost);}
+        const to=minuteAt(p.col,ev.clientY),start=Math.min(p.from,to),end=Math.min(HOUR_END*60,Math.max(start+15,p.from,to));
+        p.range=[start,end];p.ghost.style.top=(start-HOUR_START*60)*PX_PER_HOUR/60+'px';p.ghost.style.height=(end-start)*PX_PER_HOUR/60+'px';
+      }
+    });
+    function cancelPointer(){
+      if(!pointer)return;
+      const p=pointer;pointer=null;p.ghost?.remove();
+      if(p.el){p.el.style.height=p.originalHeight;p.el.classList.remove('is-resizing');}
+      return p;
+    }
+    calVp.addEventListener('pointercancel',cancelPointer);
+    calVp.addEventListener('pointerup',async ev=>{
+      if(!pointer||pointer.id!==ev.pointerId)return;
+      const p=cancelPointer();
+      if(p.dataset!==state.data?.dataset)return;
+      // A captured empty-grid click also selects a default one-hour interval.
+      if(p.mode==='select'){
+        suppressClickUntil=Date.now()+80;
+        const range=p.range||[p.from,Math.min(p.from+60,HOUR_END*60)];
+        openCreateModal(p.col.dataset.dayCol,minsToTimeInput(range[0]),minsToTimeInput(range[1]));
+      }else if(p.moved&&p.newEnd!==p.raw.end_utc_seconds){
+        suppressClickUntil=Date.now()+80;
+        if(p.kind==='fixed' && p.raw.series_id)return openFixedEdit(p.raw,p.raw.start_utc_seconds,p.newEnd);
+        await saveTimeChange(p.raw,p.kind,p.raw.start_utc_seconds,p.newEnd,true);
+      }else suppressClickUntil=Date.now()+80;
     });
 
     // Tab 5: Recovery & What-If
@@ -2220,24 +2387,15 @@
       const sid = document.getElementById('sel-session-to-miss').value;
       if (!sid) return toast('Chưa có buổi học nào đang chờ.', 'error');
       const res = await apiPost('/api/op', { op: 'session_update_status', session_id: sid, status: 'Missed' });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
+      if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
       toast('Đã đánh dấu buổi học là Đã bỏ lỡ.', 'success');
       await loadState(true);
     };
 
-    document.getElementById('btn-recovery-preview').onclick = async () => {
-      const mid = document.getElementById('sel-missed-session').value;
-      if (!mid) return toast('Chưa có buổi học bị bỏ lỡ nào để tìm lịch bù.', 'error');
-      const res = await apiPost('/api/op', {
-        op: 'recovery_preview', missed_session_id: mid, study_window: state.data?.study_window, planning_days: 14,
-      });
-      if (!res.ok) return toast(friendlyError(res.error, res.error_code), 'error');
-      state.recoveryPreview = res;
-      renderRecoveryTab();
-      await loadState(true);
-      const st = res.proposal?.status;
-      if (st === 'Infeasible') toast('Không đủ thời gian để hoàn thành tất cả nhiệm vụ trước hạn.', 'error');
-      else toast('Đã tạo lịch bù đề xuất.', 'success');
+    document.getElementById('btn-recovery-preview').onclick=async()=>{
+      const id=document.getElementById('sel-missed-session').value;
+      if(!id)return toast('Chưa có buổi học bị bỏ lỡ để phục hồi.','error');
+      await previewRecovery(id);
     };
 
     document.getElementById('btn-commit-recovery').onclick = () => commitPendingProposal(state.recoveryPreview);
@@ -2294,7 +2452,7 @@
         planning_days: 14,
       });
       if (!res.ok) {
-        box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(friendlyError(res.error, res.error_code))}</div>`;
+        box.innerHTML = `<div class="status-box" style="color:var(--red)">${esc(friendlyError(res.error, res.error_code, res.user_message))}</div>`;
         return;
       }
       const p = res.proposal || {};
@@ -2328,7 +2486,7 @@
       try {
         const res = await apiPost('/api/benchmark/run', { mode });
         if (!res.ok) {
-          document.getElementById('benchmark-summary').innerHTML = `<span style="color:var(--red)">${esc(friendlyError(res.error, res.error_code))}</span>`;
+          document.getElementById('benchmark-summary').innerHTML = `<span style="color:var(--red)">${esc(friendlyError(res.error, res.error_code, res.user_message))}</span>`;
         } else {
           renderBenchmarkResult(res.summary);
           toast('Đã hoàn tất kiểm tra đánh giá.', 'success');
@@ -2356,6 +2514,15 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     bindEvents();
+    setCopilotOpen(false);
     loadState(false);
+    let refreshing=false, day=vnTodayStr();
+    setInterval(async()=>{
+      if(refreshing||!state.data||state.draggingSession||!document.getElementById('modal-root').classList.contains('hidden'))return;
+      const now=Math.floor(Date.now()/1000), nextDay=vnTodayStr();
+      const overdueSession=(state.data.schedule?.study_sessions||[]).some(x=>x.status==='Planned'&&x.end_utc_seconds<=now);
+      const expiredDeadline=(state.data.tasks||[]).some(x=>!['Done','Cancelled'].includes(x.status)&&x.deadline_utc_seconds!=null&&x.deadline_utc_seconds<now&&x.deadline_utc_seconds>=state.data.now_utc_seconds);
+      if(overdueSession||expiredDeadline||day!==nextDay){refreshing=true;try{await loadState(true);day=nextDay;}finally{refreshing=false;}}
+    },5000);
   });
 })();

@@ -20,7 +20,8 @@ bool Task::hasValidDuration() const noexcept {
 }
 
 bool Task::isValid() const noexcept {
-    return !id.empty() && hasValidDuration();
+    return !id.empty() && hasValidDuration()
+        && (!deadlineOnly || (deadline.has_value() && estimatedMinutes == 0 && remainingMinutes == 0));
 }
 
 } // namespace edu_schedule
