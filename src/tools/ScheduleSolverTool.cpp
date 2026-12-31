@@ -199,8 +199,10 @@ ScheduleSolverTool::ScheduleSolverTool(
     Schedule currentSchedule,
     TimePoint now,
     TimePoint planningEnd,
-    std::shared_ptr<ScheduleProposalStore> proposalStore
+    std::shared_ptr<ScheduleProposalStore> proposalStore,
+    std::shared_ptr<const ITaskRepository> repository
 ) : scheduler_(scheduler),
+    repository_(std::move(repository)),
     tasks_(std::move(tasks)),
     currentSchedule_(std::move(currentSchedule)),
     now_(now),
@@ -224,6 +226,8 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
     if (proposalStore_) {
         proposalStore_->latestProposal.reset();
     }
+    // A preceding task_manager call may have changed the repository in this turn.
+    if (repository_) tasks_ = repository_->findAll();
     std::string operation = "preview";
     const auto invalidInput = [&](const std::string& message) -> ToolResult {
         const SchedulingResult unchanged{

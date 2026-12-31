@@ -21,6 +21,7 @@ import threading
 import time
 import urllib.parse
 import uuid
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -116,15 +117,26 @@ def find_executable(name: str, explicit: str | None = None) -> pathlib.Path | No
 def load_dotenv(env_file: pathlib.Path) -> None:
     if not env_file.is_file():
         return
-    for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+    values = {}
+    for raw in env_file.read_text(encoding="utf-8-sig", errors="replace").splitlines():
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
         k = k.strip()
         v = v.strip().strip('"').strip("'")
-        if k and k not in os.environ:
-            os.environ[k] = v
+        if k:
+            values.setdefault(k, v)
+
+    # Prefer the saved password only for the server and user it belongs to.
+    password = "EDUSCHEDULE_API_PASSWORD"
+    identity = ("EDUSCHEDULE_API_BASE_URL", "EDUSCHEDULE_API_USERNAME")
+    if values.get(password) and all(
+        values.get(k) and os.environ.get(k, values[k]) == values[k] for k in identity
+    ):
+        os.environ[password] = values[password]
+    for k, v in values.items():
+        os.environ.setdefault(k, v)
 
 
 def detect_ca_bundle() -> str | None:
@@ -371,6 +383,59 @@ class AppRuntime:
             self.pending_proposal = None
             return self.full_state()
 
+    def prepare_chat_proposal(self, res: dict) -> dict | None:
+        """Only publish new, valid sessions. A draft and its cap stay local until confirmation."""
+        draft = res.pop("study_draft", None)
+        if draft is None and not res.get("proposal"):
+            return None
+        state = self.call_cpp_api({"op": "get_state"})
+        if not state.get("ok"):
+            res.pop("proposal", None)
+            res.update(ok=False, error="Không đọc được lịch hiện tại.")
+            return None
+        window = dict(state["study_window"])
+        if draft:
+            draft["id"] = "CHAT_" + uuid.uuid4().hex
+            cap = res.pop("daily_minutes")
+            window["max_daily_study_minutes"] = min(cap, window.get("max_daily_study_minutes") or cap)
+            preview = self.call_cpp_api({
+                "op": "schedule_preview", "task_id": draft["id"], "draft_task": draft,
+                "study_window": window, "planning_end_utc_seconds": draft["deadline_utc_seconds"],
+            })
+            if not preview.get("ok"):
+                res.update(ok=False, error=preview.get("error") or "Không thể lập lịch.")
+                return None
+            res["proposal"] = preview["proposal"]
+            validation = preview["validation"]
+        else:
+            validation = {"valid": True}
+        proposal = res["proposal"]
+        old = {s["id"] for s in state["schedule"]["study_sessions"]}
+        sessions = proposal.get("proposed_schedule", {}).get("study_sessions", [])
+        added = sorted((s for s in sessions if s["id"] not in old), key=lambda s: s["start_utc_seconds"])
+        if (not added or not validation.get("valid") or
+                proposal.get("status") not in ("Scheduled", "PartiallyScheduled")):
+            res.pop("proposal", None)
+            res["answer"] = "Không có buổi học mới hợp lệ. Hãy kiểm tra hạn nộp và giờ học còn trống."
+            return None
+        titles = {t["id"]: t["title"] for t in state["tasks"]}
+        if draft:
+            titles[draft["id"]] = draft["title"]
+        vn = timezone(timedelta(hours=7))
+        lines = []
+        for s in added:
+            start = datetime.fromtimestamp(s["start_utc_seconds"], vn)
+            end = datetime.fromtimestamp(s["end_utc_seconds"], vn)
+            lines.append(f"- {start:%d/%m/%Y %H:%M}–{end:%H:%M} · {titles.get(s['task_id'], 'Tự học')}")
+        total = sum(s["end_utc_seconds"] - s["start_utc_seconds"] for s in added) // 60
+        if draft and total < draft["estimated_minutes"]:
+            lines.append(f"Còn thiếu {draft['estimated_minutes'] - total} phút trước hạn.")
+        res["answer"] = (f"Đề xuất {len(added)} buổi, tổng {total} phút (giờ Việt Nam).\n" +
+                         "\n".join(lines) + "\nHãy kiểm tra và xác nhận trước khi lưu.")
+        return {"kind": "agent_chat", "proposal": proposal, "proposal_id": uuid.uuid4().hex,
+                "added_sessions": added, "validation": validation, "study_window": window,
+                "draft_task": draft, "task_id": draft["id"] if draft else None}
+
     def full_state(self) -> dict:
         st = self.call_cpp_api({"op": "get_state"})
         st["dataset"] = self.dataset
@@ -609,11 +674,10 @@ def make_handler(rt: AppRuntime):
                         return self._send_json({"ok": False, "error": "Vui lòng nhập nội dung câu hỏi."}, 400)
                     with rt.lock:
                         rt.chat_history.append({"role": "user", "content": goal, "ts": int(time.time())})
-                    if body.get("search_web") is True:
-                        res = rt.call_cpp_api({"op": "web_search", "query": goal}, timeout_sec=15)
-                    else:
-                        res = rt.call_cpp_api(chat, timeout_sec=300 if "image_path" in chat else 180)
-                    with rt.lock:
+                        if body.get("search_web") is True:
+                            res = rt.call_cpp_api({"op": "web_search", "query": goal}, timeout_sec=15)
+                        else:
+                            res = rt.call_cpp_api(chat, timeout_sec=300 if "image_path" in chat else 180)
                         rt.last_monitor = {
                             "backend": res.get("backend", rt.backend_mode),
                             "model": res.get("model", rt._active_model()),
@@ -625,13 +689,10 @@ def make_handler(rt: AppRuntime):
                             "selected_skills": res.get("selected_skills", []),
                             "events": res.get("events", []),
                         }
-                        if res.get("proposal") and res["proposal"].get("status") in ("Scheduled", "PartiallyScheduled"):
-                            rt.pending_proposal = {
-                                "kind": "agent_chat",
-                                "proposal": res["proposal"],
-                                "validation": {"valid": True, "checker_message": "Đề xuất từ Trợ lý AI — cần kiểm tra & xác nhận trước khi lưu."},
-                                "recovery_links": {},
-                            }
+                        pending = None
+                        if res.get("ok") and (res.get("study_draft") or res.get("proposal")):
+                            pending = rt.prepare_chat_proposal(res)
+                            rt.pending_proposal = pending
                         if res.get("ok"):
                             rt.chat_history.append({
                                 "role": "assistant",
@@ -639,6 +700,8 @@ def make_handler(rt: AppRuntime):
                                 "events": res.get("events", []),
                                 "selected_skills": res.get("selected_skills", []),
                                 "proposal": res.get("proposal"),
+                                "proposal_id": pending["proposal_id"] if pending else None,
+                                "new_session_count": len(pending["added_sessions"]) if pending else 0,
                                 "latency_ms": res.get("latency_ms", 0),
                                 "ts": int(time.time()),
                             })

@@ -840,6 +840,7 @@ Json work_item_to_json(const ExtractedWorkItem& item) {
     output["title"] = optional_to_json(item.title);
     output["date_text"] = optional_to_json(item.date_text);
     output["location"] = optional_to_json(item.location);
+    output["estimated_minutes"] = optional_to_json(item.estimated_minutes);
     output["source_id"] = item.source_id;
     output["evidence"] = item.evidence;
     output["validity"] = validity_name(item.validity);
@@ -1053,6 +1054,41 @@ DeadlineExtractionResult DeadlineExtractor::parse_response(std::string_view cont
         auto item = read_work_item(value, request.source.id);
         check_work_item_evidence(item, request.source);
         normalize_date_time(item, request);
+        // Use the source clause for this item, never the first duration in a multi-task notice.
+        if (item.kind != ExtractedEventKind::Class) {
+            const auto& source = request.source.text;
+            std::string clause = item.evidence;
+            const auto anchor = item.title.value_or("");
+            auto pos = source.find(anchor);
+            if (!anchor.empty() && pos != std::string::npos && source.find(anchor, pos + anchor.size()) == std::string::npos) {
+                const auto begin = source.find_last_of(";\n", pos);
+                auto start = begin == std::string::npos ? 0 : begin + 1;
+                const auto sentence = source.rfind(". ", pos);
+                if (sentence != std::string::npos) start = std::max(start, sentence + 2);
+                const auto end = std::min(source.find_first_of(";\n", pos), source.find(". ", pos));
+                clause = source.substr(start, end - start);
+            }
+            // Exclude wall-clock times (e.g. "trước 17h30") and dates followed by "hạn".
+            static const std::regex clock(
+                R"((?:trước|lúc|vào|hạn|đến)\s+(?:lúc\s+)?\d{1,2}\s*(?:giờ|h|:)\s*\d{0,2}(?:\s*phút)?)",
+                std::regex::icase);
+            clause = std::regex_replace(clause, clock, " ");
+            static const std::regex duration(
+                R"((?:^|[\s,(])(\d{1,5}(?:[.,]\d+)?)\s*(phút|phut|min(?:utes?)?|giờ|tiếng|h)(?:\s*(?:(\d{1,2})\s*(?:phút|phut|min)?|rưỡi))?(?=$|[\s,.;!?)]))",
+                std::regex::icase);
+            auto it = std::sregex_iterator(clause.begin(), clause.end(), duration);
+            if (it != std::sregex_iterator{}) {
+                const auto match = *it;
+                const auto unit = match[2].str();
+                const bool hours = unit == "giờ" || unit == "tiếng" || unit == "h" || unit == "H";
+                auto amount = match[1].str();
+                std::replace(amount.begin(), amount.end(), ',', '.');
+                int minutes = static_cast<int>(std::stod(amount) * (hours ? 60 : 1) + 0.5);
+                if (hours) minutes += match[3].matched ? std::stoi(match[3]) :
+                    (match.str().find("rưỡi") != std::string::npos ? 30 : 0);
+                if (++it == std::sregex_iterator{} && minutes > 0) item.estimated_minutes = minutes;
+            }
+        }
         result.items.push_back(std::move(item));
     }
     mark_conflicting_items(result.items);

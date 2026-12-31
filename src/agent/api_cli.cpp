@@ -35,6 +35,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -1069,11 +1070,22 @@ int run_api_application(int argc, char* argv[]) {
             return emit({{"ok", true}, {"study_window", windowToJson(updated)}}, 0);
         }
 
+        // A chat draft exists only in memory until the same validated proposal is confirmed.
+        std::optional<Task> draft;
+        if ((op == "schedule_preview" || op == "schedule_commit") && req.contains("draft_task")) {
+            draft = jsonToTask(req.at("draft_task"));
+            if (!draft->isValid() || draft->title.empty() || !draft->dependencies.empty() ||
+                draft->estimatedMinutes <= 0 || draft->estimatedMinutes != draft->remainingMinutes ||
+                draft->status != TaskStatus::Todo || draft->deadlineOnly || !draft->deadline ||
+                draft->id != req.value("task_id", "") || repo->exists(draft->id))
+                return emit({{"ok",false},{"error_code","INVALID_TASK"}},0);
+        }
         if (op == "schedule_preview") {
             const DailyStudyWindow win = req.contains("study_window")
                 ? jsonToWindow(req["study_window"], repo->loadStudyWindow())
                 : repo->loadStudyWindow();
-            const auto tasks = repo->findAll();
+            auto tasks = repo->findAll();
+            if (draft) tasks.push_back(*draft);
             const auto currentSchedule = repo->loadConfirmedSchedule();
             const int horizonDays = std::clamp(req.value("planning_days", 14), 1, 90);
             const TimePoint planEnd = req.contains("planning_end_utc_seconds") && req["planning_end_utc_seconds"].is_number_integer()
@@ -1156,7 +1168,8 @@ int run_api_application(int argc, char* argv[]) {
             const DailyStudyWindow win = req.contains("study_window")
                 ? jsonToWindow(req["study_window"], repo->loadStudyWindow())
                 : repo->loadStudyWindow();
-            const auto tasks = repo->findAll();
+            auto tasks = repo->findAll();
+            if (draft) tasks.push_back(*draft);
             const auto currentSchedule = repo->loadConfirmedSchedule();
             const Schedule proposed = jsonToSchedule(req.at("proposed_schedule"));
 
@@ -1221,7 +1234,9 @@ int run_api_application(int argc, char* argv[]) {
                         return emit({{"ok",false},{"error_code","RECOVERY_EXISTS"}},0);
                 }
             }
-            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks, win)) {
+            // The daily cap requested in chat is local to this proposal.
+            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks,
+                    draft ? std::nullopt : std::optional{win}, draft ? &*draft : nullptr)) {
                 return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Loi giao dich SQLite khi luu lich (da rollback)."}}, 0);
             }
             const auto readBack = repo->loadConfirmedSchedule();
@@ -1707,6 +1722,7 @@ int run_api_application(int argc, char* argv[]) {
                     {"kind", kindStr},
                     {"course", it.course.value_or("")},
                     {"title", it.title.value_or("")},
+                    {"estimated_minutes", it.estimated_minutes ? Json(*it.estimated_minutes) : Json(nullptr)},
                     {"location", it.location.value_or("")},
                     {"date_text", it.date_text.value_or("")},
                     {"evidence", it.evidence},
@@ -1757,6 +1773,50 @@ int run_api_application(int argc, char* argv[]) {
             }
             std::shared_ptr<LLMClient> client(std::move(*created));
 
+            // Parse constrained planning requests without granting the model write tools.
+            // The adapter submits the draft to schedule_preview and renders only solver times.
+            static const std::regex planIntent(R"((lập|xếp|đề xuất|tạo|lên)\s+(kế hoạch|lịch))", std::regex::icase);
+            static const std::regex dailyLimit(R"((mỗi ngày|một ngày|/ngày|hằng ngày|ngày tối đa))", std::regex::icase);
+            if (!req.contains("image_path") && std::regex_search(goal, planIntent) &&
+                    std::regex_search(goal, dailyLimit)) {
+                const auto prompt = std::format("Today in Vietnam is {:%F}. ", floor<days>(now + hours{7})) +
+                    R"(Extract one new study task from the user's request as JSON only, without markdown.
+Fields: title (short Vietnamese string), total_minutes (positive integer), daily_minutes (positive integer),
+deadline (YYYY-MM-DD as stated, no subtraction), before_date (boolean, true for 'trước ngày').
+Use null for missing information. Return {} for ambiguous or multiple tasks. Do not invent dates.
+Request: )" + goal;
+                const auto reply = client->chat({ChatMessage::user(prompt)});
+                if (!reply || reply->truncated)
+                    return emit({{"ok",false},{"error_code","EXTRACTION_FAILED"},{"error","Không đọc được yêu cầu lập lịch."}},0);
+                const auto& text = reply->content;
+                auto first = text.find('{'), last = text.rfind('}');
+                const auto data = first < last && last != std::string::npos
+                    ? Json::parse(text.substr(first, last-first+1), nullptr, false) : Json(nullptr);
+                const auto clarify = [&emit] {
+                    return emit({{"ok",true},{"needs_confirmation",true},
+                        {"answer","Hãy ghi rõ một nhiệm vụ, tổng thời lượng, hạn theo ngày và giới hạn phút mỗi ngày."}},0);
+                };
+                if (!data.is_object() || !data.contains("title") || !data.at("title").is_string() ||
+                    !data.contains("deadline") || !data.at("deadline").is_string() ||
+                    !data.contains("total_minutes") || !data.at("total_minutes").is_number_integer() ||
+                    !data.contains("daily_minutes") || !data.at("daily_minutes").is_number_integer() ||
+                    !data.contains("before_date") || !data.at("before_date").is_boolean()) return clarify();
+                const auto title = data.at("title").get<std::string>();
+                const auto total = data.at("total_minutes").get<long long>();
+                const auto cap = data.at("daily_minutes").get<long long>();
+                const auto date = data.at("deadline").get<std::string>();
+                if (title.empty() || total < 1 || total > 90*1440 || cap < 1 || cap > 1440 ||
+                    !std::regex_match(date, std::regex(R"(20\d\d-\d\d-\d\d)"))) return clarify();
+                const year_month_day dayLimit{year{std::stoi(date.substr(0,4))},
+                    month{unsigned(std::stoi(date.substr(5,2)))}, day{unsigned(std::stoi(date.substr(8,2)))}};
+                if (!dayLimit.ok()) return clarify();
+                const auto deadline = sys_days{dayLimit} - hours{7} + (data.at("before_date").get<bool>() ? days{0} : days{1});
+                if (deadline <= now || deadline > now + days{90}) return clarify();
+                return emit({{"ok",true},{"model",cfg.model_name},{"stop_reason","study_draft"},
+                    {"study_draft",{{"title",title},{"estimated_minutes",total},{"deadline_utc_seconds",tpToSec(deadline)}}},
+                    {"daily_minutes",cap}},0);
+            }
+
             auto validator = std::make_shared<ConstraintValidator>(window);
             auto strategy = std::make_shared<UrgencySlackPriorityStrategy>();
             Scheduler scheduler(validator, strategy);
@@ -1781,7 +1841,7 @@ int run_api_application(int argc, char* argv[]) {
             registry.registerTool(std::make_unique<ApiSchemaTool>(std::make_unique<MemorySearchTool>(dbPath),
                 R"({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]})"));
             registry.registerTool(std::make_unique<ApiSchemaTool>(
-                std::make_unique<ScheduleSolverTool>(scheduler, tasks, currentSchedule, now, planEnd, proposalStore),
+                std::make_unique<ScheduleSolverTool>(scheduler, tasks, currentSchedule, now, planEnd, proposalStore, repo),
                 R"({"type":"object","properties":{"operation":{"type":"string","enum":["preview","recovery_preview"]},"missed_session_id":{"type":"string"}}})"));
             registry.registerTool(std::make_unique<ApiSchemaTool>(
                 std::make_unique<ConflictCheckerTool>(*validator, tasks, currentSchedule, Schedule{}, now, proposalStore),

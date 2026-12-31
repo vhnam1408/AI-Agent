@@ -52,7 +52,8 @@ std::string_view TaskManagementTool::schema() const noexcept {
         "id": {"type": "string"},
         "title": {"type": "string"},
         "course_id": {"type": "string"},
-        "estimated_minutes": {"type": "integer", "minimum": 0}
+        "estimated_minutes": {"type": "integer", "minimum": 0},
+        "deadline_utc_seconds": {"type": "integer", "description": "Unix time in seconds, UTC"}
       }
     }
   }
@@ -79,6 +80,13 @@ ToolResult TaskManagementTool::execute(std::string_view input) {
             Task task;
             task.id = tJson.value("id", "");
             task.title = tJson.value("title", "");
+            if (tJson.contains("deadline_utc_seconds") && !tJson["deadline_utc_seconds"].is_null()) {
+                const auto seconds = tJson.at("deadline_utc_seconds").get<long long>();
+                if (seconds < 0 || seconds > std::chrono::duration_cast<std::chrono::seconds>(
+                        TimePoint::max().time_since_epoch()).count())
+                    return {false, "Invalid deadline_utc_seconds"};
+                task.deadline = TimePoint{std::chrono::seconds(seconds)};
+            }
             task.courseId = tJson.value("course_id", "");
             task.estimatedMinutes = tJson.value("estimated_minutes", 0);
             task.remainingMinutes = tJson.value("remaining_minutes", task.estimatedMinutes);

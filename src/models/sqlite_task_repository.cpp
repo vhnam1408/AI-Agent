@@ -757,10 +757,11 @@ Schedule SqliteTaskRepository::loadConfirmedSchedule() const {
 bool SqliteTaskRepository::saveConfirmedScheduleAtomic(
     const Schedule& schedule,
     const std::unordered_map<std::string, std::string>& recoveryLinks,
-    std::optional<DailyStudyWindow> window)
+    std::optional<DailyStudyWindow> window,
+    const Task* newTask)
 {
     WriteTransaction transaction(db_.get());
-    if (!transaction.active) return false;
+    if (!transaction.active || (newTask && !add(*newTask))) return false;
 
     // Lưu snapshot các phiên recovery cũ (task_id + start + end + recovered_from) để chỉ kế thừa
     // liên kết khi đúng cùng phiên khôi phục cũ được giữ lại, tránh gán nhầm cho phiên mới trùng ID.

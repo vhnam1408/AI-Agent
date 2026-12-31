@@ -72,7 +72,8 @@ public:
     bool saveConfirmedScheduleAtomic(
         const Schedule& schedule,
         const std::unordered_map<std::string, std::string>& recoveryLinks = {},
-        std::optional<DailyStudyWindow> window = std::nullopt);
+        std::optional<DailyStudyWindow> window = std::nullopt,
+        const Task* newTask = nullptr);
 
     bool replaceDemoData(const std::vector<Task>& tasks, const Schedule& schedule,
                          const DailyStudyWindow& window);

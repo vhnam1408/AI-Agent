@@ -525,6 +525,8 @@
   function taskTitleMap() {
     const map = new Map();
     for (const t of (state.data?.tasks || [])) map.set(t.id, t);
+    const draft = state.data?.pending_proposal?.draft_task;
+    if (draft) map.set(draft.id, draft);
     return map;
   }
 
@@ -753,10 +755,11 @@
         </details>
       ` : '';
 
-      const propHtml = m.proposal && m.proposal.proposed_schedule ? `
+      const propHtml = m.proposal?.proposed_schedule?.study_sessions?.length &&
+        m.proposal_id && m.proposal_id === d.pending_proposal?.proposal_id ? `
         <div class="tool-card" style="border:1px dashed var(--primary);background:var(--primary-soft);margin-top:8px">
           <strong>Lịch đề xuất (${esc(labelStatus(m.proposal.status))})</strong>
-          <div class="muted">Số buổi tự học dự kiến: ${(m.proposal.proposed_schedule.study_sessions || []).length} buổi</div>
+          <div class="muted">Số buổi tự học dự kiến: ${m.new_session_count} buổi</div>
           <div class="btn-group mt-8">
             <button class="btn btn-outline btn-xs" data-chat-action="view-cal">Xem trên lịch</button>
             <button class="btn btn-primary btn-xs" data-chat-action="confirm-prop">Xác nhận &amp; Lưu</button>
@@ -873,7 +876,7 @@
           ${r.needsConfirmation ? '<div class="small pill-danger" role="status">Cần xác nhận ngày và giờ trước khi lưu.</div>' : ''}
         </td>
         <td><input class="input" type="time" data-ex-field="start_time" value="${esc(r.start_time)}" aria-label="Giờ bắt đầu hoặc hạn" /></td>
-        <td><input class="input" type="${r.kind === 'class' ? 'time' : 'number'}" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" aria-label="Kết thúc hoặc phút" placeholder="Phút" /></td>
+        <td><input class="input" type="${r.kind === 'class' ? 'time' : 'number'}" data-ex-field="end_or_mins" value="${esc(r.end_or_mins)}" aria-label="Kết thúc hoặc phút" placeholder="Phút" />${r.defaultMinutes ? '<small class="muted">Mặc định 90 phút, hãy kiểm tra</small>' : ''}</td>
         <td><input class="input" data-ex-field="room" value="${esc(r.room)}" placeholder="Phòng / Ghi chú" /></td>
         <td><button class="btn btn-danger btn-xs" data-ex-del="${i}" aria-label="Xóa dòng">×</button></td>
       </tr>
@@ -918,10 +921,17 @@
             </select>
           </div>
         </div>
-        <div class="form-grid-2">
+        <div class="form-row">
+          <label for="task-kind">Loại nhiệm vụ</label>
+          <select id="task-kind" class="input" name="kind">
+            <option value="study">Nhiệm vụ học tập</option>
+            <option value="reminder" ${existing?.deadline_only ? 'selected' : ''}>Chỉ nhắc hạn nộp</option>
+          </select>
+        </div>
+        <div class="form-grid-2" id="task-duration">
           <div class="form-row">
             <label>Tổng thời lượng (phút) *</label>
-            <input name="estimated_minutes" type="number" min="0" step="1" class="input" required value="${existing?.estimated_minutes ?? 120}" />
+            <input name="estimated_minutes" type="number" min="1" step="1" class="input" required value="${existing?.estimated_minutes ?? 120}" />
           </div>
           <div class="form-row">
             <label>Thời gian còn lại (phút)</label>
@@ -953,7 +963,17 @@
     `);
 
     document.getElementById('btn-cancel-modal').onclick = closeModal;
-    document.getElementById('task-modal-form').onsubmit = async (ev) => {
+    const form = document.getElementById('task-modal-form');
+    const fields = form.elements;
+    const syncKind = () => {
+      const reminder = fields.kind.value === 'reminder';
+      document.getElementById('task-duration').classList.toggle('hidden', reminder);
+      fields.estimated_minutes.disabled = fields.remaining_minutes.disabled = reminder;
+      fields.deadline_date.required = reminder;
+    };
+    fields.kind.onchange = syncKind;
+    syncKind();
+    form.onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const est = Number(fd.get('estimated_minutes'));
@@ -969,7 +989,7 @@
           priority: fd.get('priority'),
           status: fd.get('status'),
           estimated_minutes: est,
-          deadline_only: est===0 && dlSec!=null,
+          deadline_only: fd.get('kind') === 'reminder',
           remaining_minutes: rem,
           deadline_utc_seconds: dlSec,
           dependencies: deps,
@@ -1613,6 +1633,7 @@
       study_window: pp.study_window || state.data?.study_window,
       recovery_links: pp.recovery_links || {},
       ...(pp.task_id?{task_id:pp.task_id}:{}),
+      ...(pp.draft_task ? {draft_task: pp.draft_task} : {}),
     });
     if (!res.ok) {
       toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
@@ -1962,13 +1983,27 @@
       }
       const delBtn = ev.target.closest('[data-task-del]');
       if (delBtn) {
-        const res = await apiPost('/api/op', { op: 'task_delete', task_id: delBtn.dataset.taskDel });
-        if (res.error_code === 'TASK_IN_USE') {
-          return toast(`Hãy gỡ phụ thuộc trước khi xóa. Nhiệm vụ đang phụ thuộc: ${res.dependents.join(', ')}.`, 'error');
-        }
-        if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
-        toast('Đã xóa nhiệm vụ.', 'success');
-        await loadState(true);
+        const task = taskTitleMap().get(delBtn.dataset.taskDel);
+        if (!task) return;
+        openModal('Xác nhận xóa nhiệm vụ', `
+          <p>Bạn có chắc muốn xóa “${esc(task.title)}”? Thao tác này không thể hoàn tác.</p>
+          <div class="btn-group mt-12">
+            <button class="btn btn-outline" id="cancel-task-delete">Hủy</button>
+            <button class="btn btn-danger" id="confirm-task-delete">Xác nhận xóa</button>
+          </div>`);
+        const cancel = document.getElementById('cancel-task-delete');
+        cancel.onclick = closeModal;
+        cancel.focus();
+        document.getElementById('confirm-task-delete').onclick = async () => {
+          closeModal();
+          const res = await apiPost('/api/op', { op: 'task_delete', task_id: task.id });
+          if (res.error_code === 'TASK_IN_USE') {
+            return toast(`Hãy gỡ phụ thuộc trước khi xóa. Nhiệm vụ đang phụ thuộc: ${res.dependents.join(', ')}.`, 'error');
+          }
+          if (!res.ok) return toast(friendlyError(res.error, res.error_code, res.user_message), 'error');
+          toast('Đã xóa nhiệm vụ.', 'success');
+          await loadState(true);
+        };
       }
     };
 
@@ -1991,6 +2026,10 @@
       if (field === 'kind' && (row.kind === 'class') !== (ev.target.value === 'class')) {
         row.end_or_mins = '';
         row.weekday = '';
+      }
+      if (field === 'end_or_mins' || field === 'kind') {
+        row.defaultMinutes = false;
+        ev.target.parentElement.querySelector('small')?.remove();
       }
       row[field] = ev.target.value;
       row.error = '';
@@ -2034,7 +2073,8 @@
           date,
           start_time: lesson?.start || st,
           needsConfirmation,
-          end_or_mins: lesson ? lesson.end : '90',
+          end_or_mins: lesson ? lesson.end : String(it.estimated_minutes ?? 90),
+          defaultMinutes: !lesson && it.estimated_minutes == null,
           room: it.location || '',
         });
       }
@@ -2127,7 +2167,8 @@
             id:'FE_'+crypto.randomUUID(), title:fullTitle, start_utc_seconds:start, end_utc_seconds:end
           }};
         }
-        const mins = Number(r.end_or_mins) > 0 ? Number(r.end_or_mins) : 90;
+        const mins = Number(r.end_or_mins);
+        if (!Number.isInteger(mins) || mins < 1) return fail('Thời lượng phải là số phút nguyên dương.');
         return {op:'task_create',task:{
           id:'EXT_'+crypto.randomUUID(), course_id:r.course.trim() || 'Chung', title:r.title.trim(),
           priority:r.kind === 'exam' ? 'High' : 'Mid', status:'Todo',
