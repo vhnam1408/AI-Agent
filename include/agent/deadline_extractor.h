@@ -65,6 +65,7 @@ struct ExtractedWorkItem {
     std::string source_id;
     std::string evidence;
     ExtractedLocalDateTime when;
+    std::optional<int> estimated_minutes;
     // event_time: thời điểm sự kiện. deadline chỉ được đặt cho Submission hợp lệ.
     std::optional<TimePoint> event_time;
     std::optional<TimePoint> deadline;

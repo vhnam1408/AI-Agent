@@ -145,6 +145,7 @@ Json serializePreview(const SchedulingResult& result,
         });
         if ((onlyTask.has_value() && task.id != *onlyTask)
             || task.status == TaskStatus::Done
+            || task.deadlineOnly
             || task.status == TaskStatus::Cancelled
             || result.status == SchedulingStatus::NeedsConfirmation) {
             continue;
@@ -198,8 +199,10 @@ ScheduleSolverTool::ScheduleSolverTool(
     Schedule currentSchedule,
     TimePoint now,
     TimePoint planningEnd,
-    std::shared_ptr<ScheduleProposalStore> proposalStore
+    std::shared_ptr<ScheduleProposalStore> proposalStore,
+    std::shared_ptr<const ITaskRepository> repository
 ) : scheduler_(scheduler),
+    repository_(std::move(repository)),
     tasks_(std::move(tasks)),
     currentSchedule_(std::move(currentSchedule)),
     now_(now),
@@ -223,6 +226,8 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
     if (proposalStore_) {
         proposalStore_->latestProposal.reset();
     }
+    // A preceding task_manager call may have changed the repository in this turn.
+    if (repository_) tasks_ = repository_->findAll();
     std::string operation = "preview";
     const auto invalidInput = [&](const std::string& message) -> ToolResult {
         const SchedulingResult unchanged{
@@ -243,7 +248,7 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
         return invalidInput("Command must be a JSON object");
     }
     for (auto it = command.begin(); it != command.end(); ++it) {
-        if (it.key() != "operation" && it.key() != "missed_session_id") {
+        if (it.key() != "operation" && it.key() != "missed_session_id" && it.key() != "task_id") {
             return invalidInput("Unsupported command field: " + it.key());
         }
     }
@@ -261,6 +266,14 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
     }
     std::string missedSessionId;
     std::optional<TaskId> recoveryTaskId;
+    std::optional<TaskId> onlyTask;
+    if (command.contains("task_id")) {
+        if (operation!="preview" || !command["task_id"].is_string())
+            return invalidInput("task_id requires operation preview");
+        onlyTask=command["task_id"].get<std::string>();
+        if (std::ranges::none_of(tasks_,[&](const auto& task){return task.id==*onlyTask;}))
+            return invalidInput("Unknown task_id");
+    }
     if (operation == "recovery_preview") {
         if (!command.contains("missed_session_id")
             || !command["missed_session_id"].is_string()
@@ -282,7 +295,7 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
     const SchedulingResult result = operation == "recovery_preview"
         ? scheduler_.createRecoveryProposal(
             {tasks_, currentSchedule_, missedSessionId, now_, planningEnd_})
-        : scheduler_.createProposal({tasks_, currentSchedule_, now_, planningEnd_});
+        : scheduler_.createProposal({tasks_, currentSchedule_, now_, planningEnd_,onlyTask});
     if (proposalStore_) {
         proposalStore_->latestProposal = result;
     }
@@ -290,7 +303,7 @@ ToolResult ScheduleSolverTool::execute(std::string_view input) {
     const bool success = result.status == SchedulingStatus::Scheduled
         || result.status == SchedulingStatus::PartiallyScheduled;
     return {success, serializePreview(result, tasks_, now_, planningEnd_,
-                                     operation, recoveryTaskId).dump()};
+                                     operation, recoveryTaskId ? recoveryTaskId : onlyTask).dump()};
 }
 
 } // namespace edu_schedule

@@ -3,6 +3,9 @@
 #include <nlohmann/json.hpp>
 
 #include <sstream>
+#include <algorithm>
+#include <chrono>
+#include <format>
 
 namespace edu_schedule {
 namespace {
@@ -38,6 +41,13 @@ json serializeTask(const Task& task) {
     j["remaining_minutes"] = task.remainingMinutes;
     j["status"] = taskStatusToString(task.status);
     j["dependencies"] = task.dependencies;
+    j["deadline_utc_seconds"] = nullptr;
+    j["deadline_local"] = nullptr;
+    if (task.deadline) {
+        using namespace std::chrono;
+        j["deadline_utc_seconds"] = duration_cast<seconds>(task.deadline->time_since_epoch()).count();
+        j["deadline_local"] = std::format("{:%F %R} UTC+07:00", floor<minutes>(*task.deadline + hours(7)));
+    }
     return j;
 }
 
@@ -129,7 +139,10 @@ ToolResult TaskLookupTool::execute(std::string_view input) {
             }
 
             if (action == "list_all" || action == "find_all") {
-                const auto tasks = repository_->findAll();
+                auto tasks = repository_->findAll();
+                std::stable_sort(tasks.begin(), tasks.end(), [](const Task& a, const Task& b) {
+                    return a.deadline.value_or(TimePoint::max()) < b.deadline.value_or(TimePoint::max());
+                });
                 json arr = json::array();
                 for (const auto& t : tasks) {
                     arr.push_back(serializeTask(t));

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct sqlite3;
@@ -49,6 +50,17 @@ public:
     void clear() noexcept override;
 
     // ── Lưu trữ bền vững lịch đã xác nhận (FixedEvent & StudySession) ────────
+    struct Recurrence {
+        std::string seriesId;
+        std::string rule;
+        long long untilSec = 0;
+    };
+    [[nodiscard]] std::unordered_map<std::string, Recurrence> loadRecurrences() const;
+    bool applyFixedEventChanges(const std::vector<FixedEvent>& upserts,
+        const std::vector<std::string>& removals,
+        std::optional<Recurrence> recurrence = std::nullopt);
+    bool markExpiredSessions(TimePoint now);
+    bool addSessionWithTask(const StudySession& session, std::optional<Task> newTask = std::nullopt);
     bool addFixedEvent(const FixedEvent& event);
     bool removeFixedEvent(std::string_view eventId);
     [[nodiscard]] std::vector<FixedEvent> loadFixedEvents() const;
@@ -60,7 +72,8 @@ public:
     bool saveConfirmedScheduleAtomic(
         const Schedule& schedule,
         const std::unordered_map<std::string, std::string>& recoveryLinks = {},
-        std::optional<DailyStudyWindow> window = std::nullopt);
+        std::optional<DailyStudyWindow> window = std::nullopt,
+        const Task* newTask = nullptr);
 
     bool replaceDemoData(const std::vector<Task>& tasks, const Schedule& schedule,
                          const DailyStudyWindow& window);
@@ -69,6 +82,11 @@ public:
         std::string_view sessionId,
         SessionStatus status,
         std::optional<bool> isLocked = std::nullopt);
+
+    [[nodiscard]] std::pair<Task, Schedule> previewTaskCompletionSync(
+        const Task& task, TimePoint now, bool preserveExplicitRemaining = false) const;
+    bool updateTaskWithSessionSync(
+        const Task& task, TimePoint now, bool preserveExplicitRemaining = false);
 
     bool moveStudySession(std::string_view sessionId, TimeSlot newSlot);
     [[nodiscard]] std::unordered_map<std::string, std::string> loadRecoveryLinks() const;

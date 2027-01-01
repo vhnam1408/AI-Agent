@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -44,6 +45,9 @@ struct SchedulingRequest {
     const Schedule& currentSchedule;
     TimePoint now;
     TimePoint planningEnd;
+    // Optional scope: retain all tasks/dependencies for validation, allocate
+    // missing work only for this task. Existing callers remain global.
+    std::optional<TaskId> onlyTask{};
 };
 
 // Điều kiện thêm: missedSessionId phải trỏ tới phiên có status == Missed.

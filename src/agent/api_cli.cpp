@@ -35,6 +35,8 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <format>
+#include <iomanip>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -139,6 +141,7 @@ Json taskToJson(const Task& t) {
         {"priority", priorityToStr(t.priority)},
         {"status", taskStatusToStr(t.status)},
         {"estimated_minutes", t.estimatedMinutes},
+        {"deadline_only", t.deadlineOnly},
         {"remaining_minutes", t.remainingMinutes},
         {"deadline_utc_seconds", t.deadline ? Json(tpToSec(*t.deadline)) : Json(nullptr)},
         {"dependencies", t.dependencies}
@@ -164,6 +167,7 @@ Task jsonToTask(const Json& j) {
             }
         }
     }
+    t.deadlineOnly = j.value("deadline_only", t.estimatedMinutes==0 && t.deadline.has_value());
     return t;
 }
 
@@ -275,6 +279,245 @@ Json violationsToJson(const ValidationResult& vr) {
         });
     }
     return arr;
+}
+
+// Manual calendar edits must not be blocked by an unrelated, already-invalid
+// part of a saved schedule (e.g. a daily quota was lowered after scheduling).
+// The Validator still checks the entire candidate; only unchanged violations
+// outside the selected operation are ignored. Scheduler commits remain strict.
+const Task* calendarTask(const std::vector<Task>& tasks, std::string_view id) {
+    const auto it = std::ranges::find_if(tasks, [&](const Task& t) { return t.id == id; });
+    return it == tasks.end() ? nullptr : &*it;
+}
+
+bool occupiesCalendar(const StudySession& s) {
+    return s.status == SessionStatus::Planned || s.status == SessionStatus::Completed;
+}
+
+const Task* violatedPrerequisite(const ConstraintViolation& v, const std::vector<Task>& tasks) {
+    if (!v.taskId) return nullptr;
+    const auto* task = calendarTask(tasks, *v.taskId);
+    if (!task) return nullptr;
+    // Match the Validator's exact dependency violation identity, not a
+    // substring of a task ID (IDs may themselves contain spaces).
+    for (const auto& id : task->dependencies) {
+        if (v.message == "Task " + task->id + " depends on task " + id
+            + " which is not fully scheduled before it") return calendarTask(tasks, id);
+    }
+    return nullptr;
+}
+
+ValidationResult validateManualChange(
+    const ConstraintValidator& cv, const Schedule& candidate, const Schedule& current,
+    const std::vector<Task>& tasks, const std::vector<Task>& oldTasks, TimePoint now,
+    std::string_view sessionId = {}, std::string_view changedTaskId = {}) {
+    const auto after = cv.validateSchedule(candidate, current, tasks, now);
+    if (after.isValid()) return after;
+    const auto before = cv.validateSchedule(current, current, oldTasks, now);
+    ValidationResult result;
+    for (const auto& v : after.violations) {
+        const bool selectedSession = !sessionId.empty() && v.sessionId && *v.sessionId == sessionId;
+        const auto* prerequisite = v.code == ConstraintViolationCode::DependencyOrderViolation
+            ? violatedPrerequisite(v, tasks) : nullptr;
+        const bool relatedDependency = v.code == ConstraintViolationCode::DependencyOrderViolation
+            && !changedTaskId.empty()
+            && ((v.taskId && *v.taskId == changedTaskId)
+                || (prerequisite && prerequisite->id == changedTaskId));
+        const bool alreadyPresent = std::ranges::any_of(before.violations, [&](const auto& b) {
+            return b.code == v.code && b.taskId == v.taskId && b.sessionId == v.sessionId
+                && b.message == v.message;
+        });
+        if (selectedSession || relatedDependency || !alreadyPresent) result.add(v);
+    }
+    // Put violations of the actual target first instead of an indirect duplicate
+    // overlap report referring to the other session.
+    if (!sessionId.empty()) {
+        const auto order = [&](const auto& v) {
+            const bool selected=v.sessionId && *v.sessionId==sessionId;
+            using C=ConstraintViolationCode;
+            // A visible collision is more actionable than its secondary
+            // quota excess. Both violations are still returned to the client.
+            const int priority = v.code==C::OverlapsFixedEvent || v.code==C::OverlapsStudySession ? 0
+                : v.code==C::DailyStudyLimitExceeded ? 2 : 1;
+            return (selected?0:10)+priority;
+        };
+        std::stable_sort(result.violations.begin(),result.violations.end(),
+            [&](const auto& a,const auto& b){return order(a)<order(b);});
+    }
+    return result;
+}
+
+std::string calendarClock(minutes value) {
+    std::ostringstream out;
+    out << std::setfill('0') << std::setw(2) << value.count() / 60
+        << ':' << std::setw(2) << value.count() % 60;
+    return out.str();
+}
+
+std::string calendarDateTime(TimePoint time, const DailyStudyWindow& win) {
+    const auto local = time + win.utcOffset;
+    const auto day = floor<days>(local);
+    const year_month_day date{day};
+    std::ostringstream out;
+    out << calendarClock(duration_cast<minutes>(local - day)) << ' '
+        << std::setfill('0') << std::setw(2) << unsigned(date.day()) << '/'
+        << std::setw(2) << unsigned(date.month()) << '/' << int(date.year());
+    return out.str();
+}
+
+std::string calendarRange(const TimeSlot& slot, const DailyStudyWindow& win) {
+    return calendarDateTime(slot.start,win) + " – " + calendarDateTime(slot.end,win);
+}
+
+std::string calendarTaskTitle(const std::vector<Task>& tasks, std::string_view id) {
+    const auto* task = calendarTask(tasks,id);
+    return task ? task->title : "buổi tự học";
+}
+
+std::string calendarViolationMessage(const ConstraintViolation& v, const Schedule& schedule,
+    const std::vector<Task>& tasks, const DailyStudyWindow& win) {
+    const auto it = std::ranges::find_if(schedule.studySessions, [&](const auto& s) {
+        return v.sessionId && s.id == *v.sessionId;
+    });
+    const StudySession* ss = it == schedule.studySessions.end() ? nullptr : &*it;
+    const Task* task = v.taskId ? calendarTask(tasks,*v.taskId) : nullptr;
+    using C = ConstraintViolationCode;
+    switch (v.code) {
+    case C::OverlapsFixedEvent:
+        if (ss) for (const auto& event : schedule.fixedEvents) {
+            if (ss->time.overlaps(event.time) && v.message == "Study session overlaps fixed event " + event.id)
+                return "Khung giờ " + calendarRange(ss->time,win) + " trùng lịch cố định “"
+                    + event.title + "” (" + calendarRange(event.time,win) + "). Hãy chọn giờ khác.";
+        }
+        return "Khung giờ trùng lịch cố định. Hãy chọn giờ khác.";
+    case C::OverlapsStudySession:
+        if (ss) for (const auto& other : schedule.studySessions) {
+            if (other.id != ss->id && occupiesCalendar(other) && ss->time.overlaps(other.time)) {
+                return "Khung giờ " + calendarRange(ss->time,win) + " trùng buổi học “"
+                    + calendarTaskTitle(tasks,other.taskId) + "” (" + calendarRange(other.time,win)
+                    + "). Hãy chọn giờ khác.";
+            }
+        }
+        return "Khung giờ trùng một buổi tự học khác. Hãy chọn giờ khác.";
+    case C::DailyStudyLimitExceeded:
+        if (ss && win.maxDailyStudyMinutes) {
+            const auto day = floor<days>(ss->time.start + win.utcOffset);
+            const auto begin = TimePoint{day.time_since_epoch()} - win.utcOffset;
+            const auto end = begin + days{1};
+            TimePoint::duration total{};
+            for (const auto& other : schedule.studySessions) if (occupiesCalendar(other)) {
+                const auto a = std::max(begin,other.time.start), b = std::min(end,other.time.end);
+                if (a < b) total += b-a;
+            }
+            const auto count = ceil<minutes>(total).count();
+            const auto limit = win.maxDailyStudyMinutes->count();
+            return "Tổng thời lượng tự học ngày " + calendarDateTime(begin,win).substr(6)
+                + " là " + std::to_string(count) + "/" + std::to_string(limit)
+                + " phút, vượt giới hạn " + std::to_string(count-limit)
+                + " phút. Hãy chọn ngày khác hoặc giảm thời lượng.";
+        }
+        return "Vượt giới hạn tự học trong ngày. Hãy chọn ngày khác hoặc giảm thời lượng.";
+    case C::DependencyOrderViolation:
+        if (const auto* dep = violatedPrerequisite(v,tasks); dep && task)
+            return "“" + task->title + "” cần “" + dep->title
+                + "” được hoàn thành hoặc xếp đủ thời gian trước. Hãy dời buổi học phụ thuộc xuống sau nhiệm vụ tiên quyết.";
+        return "Nhiệm vụ tiên quyết chưa được xếp đủ trước buổi học này. Hãy điều chỉnh thứ tự học.";
+    case C::EndsAfterDeadline:
+        if (ss && task && task->deadline)
+            return "Buổi học “" + task->title + "” kết thúc lúc " + calendarDateTime(ss->time.end,win)
+                + ", sau hạn nộp " + calendarDateTime(*task->deadline,win)
+                + ". Hãy chọn giờ kết thúc sớm hơn.";
+        return "Buổi học kết thúc sau hạn nộp. Hãy chọn giờ sớm hơn.";
+    case C::OutsideStudyWindow:
+        return "Khung giờ " + (ss ? calendarRange(ss->time,win) : std::string("đã chọn"))
+            + " nằm ngoài thời gian tự học cho phép " + calendarClock(win.start) + "–"
+            + calendarClock(win.end) + ". Hãy chọn giờ trong khung này.";
+    case C::StartsInPast:
+        return "Không thể tạo hoặc dời buổi học vào quá khứ. Hãy chọn thời điểm chưa qua.";
+    case C::LockedSessionModified:
+        return "Buổi học này đã khóa. Hãy mở khóa trước khi di chuyển.";
+    case C::InvalidTimeRange:
+        return "Giờ kết thúc phải lớn hơn giờ bắt đầu.";
+    case C::InvalidTaskId: case C::MissingTask:
+        return "Buổi học phải liên kết với một nhiệm vụ hợp lệ. Hãy chọn lại nhiệm vụ.";
+    case C::InvalidTaskDuration:
+        return "Thời lượng của nhiệm vụ chưa hợp lệ. Hãy cập nhật thời lượng dự kiến.";
+    case C::DuplicateId:
+        return "Mục lịch đã tồn tại. Hãy tải lại lịch và thử lại.";
+    case C::MissingDependency:
+        return "Nhiệm vụ tiên quyết không còn tồn tại. Hãy cập nhật phụ thuộc của nhiệm vụ.";
+    case C::DependencyCycle:
+        return "Các nhiệm vụ đang phụ thuộc vòng lặp. Hãy điều chỉnh thứ tự phụ thuộc.";
+    case C::FixedEventModified:
+        return "Lịch cố định không thể thay đổi khi xác nhận lịch tự động. Hãy chỉnh sửa lịch cố định trực tiếp.";
+    }
+    return "Thao tác chưa hợp lệ. Hãy kiểm tra lại lịch.";
+}
+
+// Presentation only: the full strict and append-only results still determine
+// whether a proposal can be accepted. Scope notices by the actual additions
+// and dependency edges rather than by the entire stored calendar.
+bool relevantPreviewNotice(const ConstraintViolation& v, const Schedule& schedule,
+    const std::vector<Task>& tasks, const DailyStudyWindow& win,
+    const std::optional<TaskId>& onlyTask, const std::vector<const StudySession*>& added,
+    bool blocking) {
+    if (!onlyTask) return true;
+    using C = ConstraintViolationCode;
+    if (v.code == C::DependencyOrderViolation) {
+        const auto* prerequisite = violatedPrerequisite(v, tasks);
+        return (v.taskId && *v.taskId == *onlyTask)
+            || (prerequisite && prerequisite->id == *onlyTask);
+    }
+    // Structural errors prevent an otherwise safe append anywhere.
+    if (blocking && (v.code == C::DependencyCycle || v.code == C::MissingDependency
+        || v.code == C::DuplicateId || v.code == C::InvalidTaskId || v.code == C::MissingTask)) return true;
+    if (!v.sessionId) return v.taskId && *v.taskId == *onlyTask;
+    const auto found = std::ranges::find_if(schedule.studySessions,
+        [&](const auto& s){ return s.id == *v.sessionId; });
+    if (found == schedule.studySessions.end()) return false;
+    return std::ranges::any_of(added, [&](const auto* s) {
+        if (s->id == found->id) return true;
+        if (v.code == C::DailyStudyLimitExceeded) {
+            const auto day = floor<days>(found->time.start + win.utcOffset);
+            const auto begin = TimePoint{day.time_since_epoch()} - win.utcOffset;
+            return s->time.start < begin + days{1} && s->time.end > begin;
+        }
+        // An overlap may be reported against either of its sessions.
+        return v.code == C::OverlapsStudySession && found->time.overlaps(s->time);
+    });
+}
+
+Json previewNotices(const ValidationResult& validation, const Schedule& schedule,
+    const std::vector<Task>& tasks, const DailyStudyWindow& win,
+    const std::optional<TaskId>& onlyTask, const std::vector<const StudySession*>& added,
+    bool blocking) {
+    Json notices = Json::array();
+    std::set<std::string> seen;
+    for (const auto& v : validation.violations) {
+        if (!relevantPreviewNotice(v, schedule, tasks, win, onlyTask, added, blocking)) continue;
+        const auto message = calendarViolationMessage(v, schedule, tasks, win);
+        if (seen.insert(message).second) notices.push_back(message);
+    }
+    return notices;
+}
+
+Json calendarFailure(const ValidationResult& vr, const Schedule& schedule,
+                         const std::vector<Task>& tasks, const DailyStudyWindow& win) {
+    Json violations = Json::array();
+    std::set<std::string> seen;
+    for (const auto& v : vr.violations) {
+        const auto userMessage = calendarViolationMessage(v, schedule, tasks, win);
+        if (!seen.insert(userMessage).second) continue;
+        violations.push_back({
+            {"message", v.message},
+            {"task_id", v.taskId ? Json(*v.taskId) : Json(nullptr)},
+            {"session_id", v.sessionId ? Json(*v.sessionId) : Json(nullptr)},
+            {"user_message", userMessage}
+        });
+    }
+    return {{"ok",false},{"error_code","VALIDATION_FAILED"},
+        {"error",vr.violations.front().message},{"user_message",violations.front()["user_message"]},
+        {"violations",violations}};
 }
 
 std::filesystem::path findRepoResource(const char* executable, const std::filesystem::path& relative, bool isDir) {
@@ -457,10 +700,21 @@ int run_api_application(int argc, char* argv[]) {
             : system_clock::now();
 
         if (op == "get_state") {
+            if (!repo->markExpiredSessions(now)) return emit({{"ok",false},{"error_code","DB_ERROR"},{"error","Cannot update elapsed sessions."}},0);
             const auto tasks = repo->findAll();
             const auto schedule = repo->loadConfirmedSchedule();
             const auto recoveryLinks = repo->loadRecoveryLinks();
             const auto window = repo->loadStudyWindow();
+            auto scheduleJson = scheduleToJson(schedule, recoveryLinks);
+            const auto recurrences = repo->loadRecurrences();
+            for (auto& e : scheduleJson["fixed_events"]) {
+                const auto it = recurrences.find(e["id"].get<std::string>());
+                if (it != recurrences.end()) {
+                    e["series_id"] = it->second.seriesId;
+                    e["repeat_rule"] = it->second.rule;
+                    e["repeat_until_utc_seconds"] = it->second.untilSec;
+                }
+            }
 
             Json taskArr = Json::array();
             Json overdueArr = Json::array();
@@ -509,7 +763,7 @@ int run_api_application(int argc, char* argv[]) {
                 {"op", op},
                 {"now_utc_seconds", tpToSec(now)},
                 {"tasks", taskArr},
-                {"schedule", scheduleToJson(schedule, recoveryLinks)},
+                {"schedule", scheduleJson},
                 {"study_window", windowToJson(window)},
                 {"kpis", {
                     {"total_tasks", tasks.size()},
@@ -533,7 +787,7 @@ int run_api_application(int argc, char* argv[]) {
             if (t.id.empty()) {
                 t.id = "TASK-" + std::to_string(tpToSec(system_clock::now()));
             }
-            if (!t.isValid() || t.estimatedMinutes <= 0) {
+            if (!t.isValid() || t.title.empty() || (t.estimatedMinutes == 0 && !t.deadlineOnly)) {
                 return emit({{"ok", false}, {"error_code", "INVALID_TASK"}, {"error", "Thong tin nhiem vu khong hop le (can id, title va estimated_minutes > 0)."}}, 0);
             }
             if (repo->exists(t.id)) {
@@ -555,16 +809,24 @@ int run_api_application(int argc, char* argv[]) {
             return emit({{"ok", true}, {"task", taskToJson(t)}}, 0);
         }
 
-        if (op == "task_update") {
-            const auto& tj = req.at("task");
-            Task t = jsonToTask(tj);
+        if (op == "task_update" || op == "deadline_move") {
+            const bool deadlineMove = op == "deadline_move";
+            const auto existingTask = deadlineMove
+                ? repo->findById(req.at("task_id").get<std::string>())
+                : std::optional<Task>{};
+            if (deadlineMove && (!existingTask || existingTask->status == TaskStatus::Cancelled))
+                return emit({{"ok",false},{"error_code","NOT_FOUND"},
+                    {"user_message","Hạn chót không còn tồn tại. Hãy tải lại lịch."}},0);
+            Task t = deadlineMove ? *existingTask : jsonToTask(req.at("task"));
+            if (deadlineMove) t.deadline = secToTp(req.at("deadline_utc_seconds").get<long long>());
             if (!repo->exists(t.id)) {
                 return emit({{"ok", false}, {"error_code", "NOT_FOUND"}, {"error", "Khong tim thay nhiem vu: " + t.id}}, 0);
             }
-            if (!t.isValid()) {
+            if (!t.isValid() || t.title.empty() || (!deadlineMove && t.estimatedMinutes == 0 && !t.deadlineOnly)) {
                 return emit({{"ok", false}, {"error_code", "INVALID_TASK"}, {"error", "Du lieu nhiem vu khong hop le."}}, 0);
             }
-            auto allTasks = repo->findAll();
+            const auto oldTasks = repo->findAll();
+            auto allTasks = oldTasks;
             for (auto& existing : allTasks) {
                 if (existing.id == t.id) existing = t;
             }
@@ -575,10 +837,84 @@ int run_api_application(int argc, char* argv[]) {
                     return emit({{"ok", false}, {"error_code", "CYCLE"}, {"error", v.message}}, 0);
                 }
             }
-            if (!repo->update(t)) {
+            const auto old = repo->findById(t.id);
+            const bool markingDone = !deadlineMove && old->status != TaskStatus::Done && t.status == TaskStatus::Done;
+            const bool reopening = !deadlineMove && old->status == TaskStatus::Done && t.status != TaskStatus::Done;
+            const bool explicitRemaining = reopening && (t.remainingMinutes != old->remainingMinutes);
+            if (markingDone) {
+                for (const auto& dep : t.dependencies) {
+                    const auto prerequisite = repo->findById(dep);
+                    if (!prerequisite || prerequisite->status != TaskStatus::Done)
+                        return emit({{"ok",false},{"error_code","DEPENDENCY_INCOMPLETE"},{"error","Complete prerequisite tasks first."},
+                            {"user_message","Hãy hoàn thành “" + (prerequisite ? prerequisite->title : dep) + "” trước khi đánh dấu “" + t.title + "” hoàn thành."}},0);
+                }
+            }
+            if (reopening) {
+                for (const auto& other : allTasks)
+                    if (other.status == TaskStatus::Done && std::ranges::find(other.dependencies,t.id) != other.dependencies.end())
+                        return emit({{"ok",false},{"error_code","DEPENDENCY_INCOMPLETE"},{"error","Reopen completed dependent tasks first."},
+                            {"user_message","Hãy mở lại nhiệm vụ phụ thuộc “" + other.title + "” trước khi mở lại “" + t.title + "”."}},0);
+            }
+            if (old->deadline != t.deadline || old->dependencies != t.dependencies ||
+                old->status != t.status || old->estimatedMinutes != t.estimatedMinutes ||
+                old->remainingMinutes != t.remainingMinutes) {
+                const auto current = repo->loadConfirmedSchedule();
+                // A deadline is a point, not a schedule entry. Reject a new
+                // deadline that would invalidate saved, active study work;
+                // preserve historical Missed/Cancelled entries.
+                if (old->deadline != t.deadline && t.deadline) {
+                    for (const auto& ss : current.studySessions) {
+                        if (ss.taskId == t.id && occupiesCalendar(ss)
+                            && (ss.status == SessionStatus::Completed || ss.time.end > now)
+                            && ss.time.end > *t.deadline)
+                            return emit({{"ok",false},{"error_code","DEADLINE_CONFLICT"},
+                                {"error","New deadline precedes a saved study session"},
+                                {"session_id",ss.id},
+                                {"user_message","Hạn chót mới " + calendarDateTime(*t.deadline,cv.studyWindow())
+                                    + " sớm hơn thời điểm kết thúc buổi học “" + t.title + "” lúc "
+                                    + calendarDateTime(ss.time.end,cv.studyWindow())
+                                    + ". Hãy chọn hạn muộn hơn hoặc điều chỉnh buổi học trước."}},0);
+                    }
+                }
+                const bool dependencyChanged = old->dependencies != t.dependencies || old->status != t.status
+                    || old->estimatedMinutes != t.estimatedMinutes || old->remainingMinutes != t.remainingMinutes;
+                if (markingDone || reopening) {
+                    auto [syncedTask, candidateSchedule] = repo->previewTaskCompletionSync(t, now, explicitRemaining);
+                    for (auto& existing : allTasks) {
+                        if (existing.id == t.id) existing = syncedTask;
+                    }
+                    auto rawVr = validateManualChange(cv, candidateSchedule, current, allTasks, oldTasks, now, {}, t.id);
+                    ValidationResult vr;
+                    using C = ConstraintViolationCode;
+                    for (const auto& v : rawVr.violations) {
+                        if (v.code == C::DependencyOrderViolation
+                            || v.code == C::DependencyCycle
+                            || v.code == C::MissingDependency
+                            || v.code == C::DuplicateId
+                            || v.code == C::InvalidTaskId
+                            || v.code == C::MissingTask) {
+                            vr.add(v);
+                        }
+                    }
+                    if (!vr.isValid()) return emit(calendarFailure(vr, candidateSchedule, allTasks, cv.studyWindow()), 0);
+                } else {
+                    const auto vr = validateManualChange(cv,current,current,allTasks,oldTasks,now,{},
+                        dependencyChanged ? std::string_view(t.id) : std::string_view{});
+                    if (!vr.isValid()) return emit(calendarFailure(vr,current,allTasks,cv.studyWindow()),0);
+                }
+            }
+            const bool saved = (markingDone || reopening)
+                ? repo->updateTaskWithSessionSync(t, now, explicitRemaining)
+                : repo->update(t);
+            if (!saved) {
                 return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Khong cap nhat duoc nhiem vu."}}, 0);
             }
-            return emit({{"ok", true}, {"task", taskToJson(t)}}, 0);
+            const auto updatedTask = repo->findById(t.id).value_or(t);
+            return emit({
+                {"ok", true},
+                {"task", taskToJson(updatedTask)},
+                {"schedule", scheduleToJson(repo->loadConfirmedSchedule(), repo->loadRecoveryLinks())}
+            }, 0);
         }
 
         if (op == "task_delete") {
@@ -611,34 +947,118 @@ int run_api_application(int argc, char* argv[]) {
             return emit({{"ok", true}, {"result", Json::parse(res.message, nullptr, false)}}, 0);
         }
 
-        if (op == "fixed_event_create") {
-            const auto& fj = req.at("fixed_event");
-            FixedEvent ev;
-            ev.id = fj.value("id", "FE-" + std::to_string(tpToSec(system_clock::now())));
-            ev.title = fj.at("title").get<std::string>();
-            ev.time = TimeSlot{
-                secToTp(fj.at("start_utc_seconds").get<long long>()),
-                secToTp(fj.at("end_utc_seconds").get<long long>())
-            };
-            if (ev.id.empty() || ev.title.empty() || !ev.time.isValid()) {
-                return emit({{"ok", false}, {"error_code", "INVALID"}, {"error", "Su kien co dinh can tieu de va start < end."}}, 0);
+        // Manual changes are distinct from Scheduler proposals. Only the selected
+        // fixed entries are editable; every affected study session remains intact.
+        if (op == "fixed_event_create" || op == "fixed_event_update" || op == "fixed_event_delete") {
+            const auto current = repo->loadConfirmedSchedule();
+            const auto metadata = repo->loadRecurrences();
+            std::vector<FixedEvent> upserts;
+            std::vector<std::string> removals;
+            std::optional<SqliteTaskRepository::Recurrence> recurrence;
+            const auto scope = req.value("scope", "single");
+            if (scope != "single" && scope != "series") return emit({{"ok",false},{"error_code","INVALID"}},0);
+            if (op == "fixed_event_create") {
+                const auto& fj = req.at("fixed_event");
+                FixedEvent ev{fj.value("id", "FE-" + std::to_string(tpToSec(system_clock::now()))),
+                    fj.at("title").get<std::string>(),
+                    {secToTp(fj.at("start_utc_seconds").get<long long>()),secToTp(fj.at("end_utc_seconds").get<long long>())}};
+                if (ev.id.empty() || ev.title.empty() || !ev.time.isValid()) return emit({{"ok",false},{"error_code","INVALID"}},0);
+                const auto rule = fj.value("repeat_rule", "none");
+                if (rule == "none") upserts.push_back(ev);
+                else {
+                    if (rule != "daily" && rule != "weekly") return emit({{"ok",false},{"error_code","INVALID_RECURRENCE"}},0);
+                    const auto until = secToTp(fj.at("repeat_until_utc_seconds").get<long long>());
+                    if (until < ev.time.start || until - ev.time.start > days{730})
+                        return emit({{"ok",false},{"error_code","INVALID_RECURRENCE"},{"error","Recurrence end must be within two years."}},0);
+                    recurrence = SqliteTaskRepository::Recurrence{ev.id,rule,tpToSec(until)};
+                    const auto duration = ev.time.end - ev.time.start;
+                    const auto step = rule == "daily" ? days{1} : days{7};
+                    for (auto start = ev.time.start; start <= until; start += step) {
+                        auto occurrence = ev;
+                        if (!upserts.empty()) occurrence.id += "-" + std::to_string(upserts.size());
+                        occurrence.time = {start,start+duration};
+                        upserts.push_back(occurrence);
+                    }
+                }
+                for (const auto& ev2 : upserts)
+                    if (std::ranges::any_of(current.fixedEvents,[&](const auto& x){return x.id==ev2.id;}))
+                        return emit({{"ok",false},{"error_code","DUPLICATE"}},0);
+            } else {
+                const auto id = req.at("event_id").get<std::string>();
+                const auto selected = std::ranges::find_if(current.fixedEvents,[&](const auto& x){return x.id==id;});
+                if (selected == current.fixedEvents.end()) return emit({{"ok",false},{"error_code","NOT_FOUND"}},0);
+                const auto meta = metadata.find(id);
+                auto inScope = [&](const FixedEvent& x) {
+                    if (x.id == id) return true;
+                    const auto m = metadata.find(x.id);
+                    return scope=="series" && meta!=metadata.end() && m!=metadata.end() && m->second.seriesId==meta->second.seriesId;
+                };
+                if (op == "fixed_event_delete") {
+                    for (const auto& x : current.fixedEvents) if (inScope(x)) removals.push_back(x.id);
+                } else {
+                    const auto& fj = req.at("fixed_event");
+                    const auto start=secToTp(fj.at("start_utc_seconds").get<long long>());
+                    const auto end=secToTp(fj.at("end_utc_seconds").get<long long>());
+                    const auto title=fj.at("title").get<std::string>();
+                    if (title.empty() || start>=end) return emit({{"ok",false},{"error_code","INVALID"}},0);
+                    const auto delta=start-selected->time.start;
+                    if (scope=="series" && meta!=metadata.end()) {
+                        recurrence=meta->second;
+                        recurrence->untilSec += duration_cast<seconds>(delta).count();
+                    }
+                    for (const auto& x : current.fixedEvents) if (inScope(x)) {
+                        const auto newStart=x.time.start+delta;
+                        upserts.push_back({x.id,title,{newStart,newStart+(end-start)}});
+                    }
+                }
             }
-            if (!repo->addFixedEvent(ev)) {
-                return emit({{"ok", false}, {"error_code", "DUPLICATE"}, {"error", "Khong them duoc lich co dinh (co the trung ID)."}}, 0);
+            const auto tasks = repo->findAll();
+            const auto win = repo->loadStudyWindow();
+            for (const auto& x : upserts) {
+                for (const auto& ss : current.studySessions) {
+                    if ((ss.status == SessionStatus::Planned || ss.status == SessionStatus::Completed)
+                        && x.time.overlaps(ss.time))
+                        return emit({{"ok",false},{"error_code","FIXED_CONFLICT"},{"error","Fixed event overlaps study session "+ss.id},{"session_id",ss.id},
+                            {"user_message","Lịch cố định “" + x.title + "” (" + calendarRange(x.time,win)
+                                + ") trùng buổi học “" + calendarTaskTitle(tasks,ss.taskId)
+                                + "” (" + calendarRange(ss.time,win) + "). Hãy chọn giờ khác hoặc điều chỉnh buổi học trước."}},0);
+                }
             }
-            return emit({{"ok", true}, {"fixed_event", {
-                {"id", ev.id}, {"title", ev.title},
-                {"start_utc_seconds", tpToSec(ev.time.start)},
-                {"end_utc_seconds", tpToSec(ev.time.end)}
-            }}}, 0);
+            if (!repo->applyFixedEventChanges(upserts,removals,recurrence))
+                return emit({{"ok",false},{"error_code","DB_ERROR"}},0);
+            Json response={{"ok",true},{"affected_count",upserts.size()+removals.size()}};
+            if (!upserts.empty()) {
+                const auto& x=upserts.front();
+                response["fixed_event"]={{"id",x.id},{"title",x.title},{"start_utc_seconds",tpToSec(x.time.start)},{"end_utc_seconds",tpToSec(x.time.end)}};
+            }
+            if (!removals.empty()) response["deleted_id"]=removals.front();
+            return emit(response,0);
         }
 
-        if (op == "fixed_event_delete") {
-            const std::string id = req.at("event_id").get<std::string>();
-            if (!repo->removeFixedEvent(id)) {
-                return emit({{"ok", false}, {"error_code", "NOT_FOUND"}, {"error", "Khong tim thay lich co dinh: " + id}}, 0);
+        if (op == "session_create") {
+            const auto& sj=req.at("study_session");
+            StudySession ss{sj.at("id").get<std::string>(),sj.at("task_id").get<std::string>(),
+                {secToTp(sj.at("start_utc_seconds").get<long long>()),secToTp(sj.at("end_utc_seconds").get<long long>())},false,SessionStatus::Planned};
+            const auto oldTasks=repo->findAll();
+            auto tasks=oldTasks;
+            std::optional<Task> newTask;
+            if (req.contains("new_task")) {
+                newTask=jsonToTask(req.at("new_task"));
+                if (newTask->id!=ss.taskId || newTask->title.empty() || !newTask->isValid() || newTask->estimatedMinutes<=0 || repo->exists(newTask->id))
+                    return emit({{"ok",false},{"error_code","INVALID_TASK"}},0);
+                tasks.push_back(*newTask);
             }
-            return emit({{"ok", true}, {"deleted_id", id}}, 0);
+            const auto task=std::ranges::find_if(tasks,[&](const auto& t){return t.id==ss.taskId;});
+            if (task==tasks.end() || task->status==TaskStatus::Done || task->status==TaskStatus::Cancelled || task->status==TaskStatus::Blocked)
+                return emit({{"ok",false},{"error_code","INVALID_TASK"},{"error","Choose an active task."}},0);
+            const auto current=repo->loadConfirmedSchedule();
+            Schedule candidate=current;
+            candidate.studySessions.push_back(ss);
+            ConstraintValidator cv(repo->loadStudyWindow());
+            auto vr=validateManualChange(cv,candidate,current,tasks,oldTasks,now,ss.id,ss.taskId);
+            if (!vr.isValid()) return emit(calendarFailure(vr,candidate,tasks,cv.studyWindow()),0);
+            if (!repo->addSessionWithTask(ss,newTask)) return emit({{"ok",false},{"error_code","DB_ERROR"}},0);
+            return emit({{"ok",true},{"session_id",ss.id}},0);
         }
 
         if (op == "settings_update") {
@@ -650,11 +1070,22 @@ int run_api_application(int argc, char* argv[]) {
             return emit({{"ok", true}, {"study_window", windowToJson(updated)}}, 0);
         }
 
+        // A chat draft exists only in memory until the same validated proposal is confirmed.
+        std::optional<Task> draft;
+        if ((op == "schedule_preview" || op == "schedule_commit") && req.contains("draft_task")) {
+            draft = jsonToTask(req.at("draft_task"));
+            if (!draft->isValid() || draft->title.empty() || !draft->dependencies.empty() ||
+                draft->estimatedMinutes <= 0 || draft->estimatedMinutes != draft->remainingMinutes ||
+                draft->status != TaskStatus::Todo || draft->deadlineOnly || !draft->deadline ||
+                draft->id != req.value("task_id", "") || repo->exists(draft->id))
+                return emit({{"ok",false},{"error_code","INVALID_TASK"}},0);
+        }
         if (op == "schedule_preview") {
             const DailyStudyWindow win = req.contains("study_window")
                 ? jsonToWindow(req["study_window"], repo->loadStudyWindow())
                 : repo->loadStudyWindow();
-            const auto tasks = repo->findAll();
+            auto tasks = repo->findAll();
+            if (draft) tasks.push_back(*draft);
             const auto currentSchedule = repo->loadConfirmedSchedule();
             const int horizonDays = std::clamp(req.value("planning_days", 14), 1, 90);
             const TimePoint planEnd = req.contains("planning_end_utc_seconds") && req["planning_end_utc_seconds"].is_number_integer()
@@ -663,26 +1094,66 @@ int run_api_application(int argc, char* argv[]) {
 
             auto validator = std::make_shared<ConstraintValidator>(win);
             auto strategy = std::make_shared<UrgencySlackPriorityStrategy>();
-            Scheduler scheduler(validator, strategy);
+            // Minute precision preserves short free gaps around existing fixed
+            // events; Calendar manual drag still snaps to 15 minutes.
+            Scheduler scheduler(validator, strategy, SchedulerConfig{minutes{1}});
             auto store = std::make_shared<ScheduleProposalStore>();
             ScheduleSolverTool solver(scheduler, tasks, currentSchedule, now, planEnd, store);
-            const ToolResult solverRes = solver.execute(R"({"operation":"preview"})");
+            Json command={{"operation","preview"}};
+            std::optional<TaskId> onlyTask;
+            if (req.contains("task_id")) {
+                onlyTask=req.at("task_id").get<std::string>();
+                if (!calendarTask(tasks,*onlyTask)) return emit({{"ok",false},{"error_code","NOT_FOUND"}},0);
+                command["task_id"]=*onlyTask;
+            }
+            const ToolResult solverRes = solver.execute(command.dump());
             Json solverJson = Json::parse(solverRes.message, nullptr, false);
 
             ConflictCheckerTool checker(*validator, tasks, currentSchedule, Schedule{}, now, store);
             const ToolResult checkRes = checker.execute("{}");
-            const ValidationResult vr = store->latestProposal
-                ? validator->validateSchedule(store->latestProposal->proposedSchedule, currentSchedule, tasks, now)
-                : ValidationResult{};
+            const auto savedWin=repo->loadStudyWindow();
+            const bool sameWindow=windowToJson(savedWin)==windowToJson(win);
+            const auto proposed=store->latestProposal ? store->latestProposal->proposedSchedule : currentSchedule;
+            const auto strict=validator->validateSchedule(proposed,currentSchedule,tasks,now);
+            const auto vr=sameWindow ? validator->validateAppendOnly(proposed,currentSchedule,tasks,now) : strict;
+            Json added=Json::array();
+            std::vector<const StudySession*> addedSessions;
+            for (const auto& ss : proposed.studySessions)
+                if (std::ranges::none_of(currentSchedule.studySessions,[&](const auto& old){return old.id==ss.id;})) {
+                    addedSessions.push_back(&ss);
+                    added.push_back({{"id",ss.id},{"task_id",ss.taskId},{"start_utc_seconds",tpToSec(ss.time.start)},
+                        {"end_utc_seconds",tpToSec(ss.time.end)},{"minutes",duration_cast<minutes>(ss.time.end-ss.time.start).count()}});
+                }
+            const auto retained = vr.isValid() ? previewNotices(strict,proposed,tasks,win,onlyTask,addedSessions,false) : Json::array();
+            const auto blockingNotices = previewNotices(vr,proposed,tasks,win,onlyTask,addedSessions,true);
+            Json reasons=Json::array();
+            if (onlyTask) {
+                const auto* task=calendarTask(tasks,*onlyTask);
+                for (const auto& dep : task->dependencies) {
+                    const auto* prerequisite=calendarTask(tasks,dep);
+                    if (!prerequisite || prerequisite->status==TaskStatus::Done) continue;
+                    auto planned=minutes{0};
+                    for (const auto& s : currentSchedule.studySessions)
+                        if (s.taskId==dep && s.status==SessionStatus::Planned && s.time.end>now)
+                            planned+=duration_cast<minutes>(s.time.end-s.time.start);
+                    if (planned.count()<prerequisite->remainingMinutes || prerequisite->deadlineOnly || prerequisite->status==TaskStatus::Blocked)
+                        reasons.push_back("Hãy hoàn thành hoặc xếp đủ thời gian cho “" + prerequisite->title + "” trước.");
+                }
+            }
 
             return emit({
                 {"ok", true},
                 {"preview_only", true},
                 {"committed", false},
                 {"study_window", windowToJson(win)},
+                {"task_id",onlyTask?Json(*onlyTask):Json(nullptr)},
+                {"added_sessions",added},
+                {"retained_conflicts",retained},
+                {"blocking_feedback",blockingNotices},
+                {"task_feedback",reasons},
                 {"proposal", solverJson},
                 {"validation", {
-                    {"valid", checkRes.success && vr.isValid()},
+                    {"valid", solverRes.success && checkRes.success && vr.isValid()},
                     {"checker_message", checkRes.message},
                     {"violations", violationsToJson(vr)}
                 }}
@@ -697,19 +1168,50 @@ int run_api_application(int argc, char* argv[]) {
             const DailyStudyWindow win = req.contains("study_window")
                 ? jsonToWindow(req["study_window"], repo->loadStudyWindow())
                 : repo->loadStudyWindow();
-            const auto tasks = repo->findAll();
+            auto tasks = repo->findAll();
+            if (draft) tasks.push_back(*draft);
             const auto currentSchedule = repo->loadConfirmedSchedule();
             const Schedule proposed = jsonToSchedule(req.at("proposed_schedule"));
 
+            // Scheduler/Recovery proposals append sessions only. A stale preview
+            // must never overwrite a manual edit, status transition or history.
+            for (const auto& old : currentSchedule.studySessions) {
+                const auto it=std::ranges::find_if(proposed.studySessions,[&](const auto& x){return x.id==old.id;});
+                if (it==proposed.studySessions.end() || it->taskId!=old.taskId || it->status!=old.status ||
+                    it->isLocked!=old.isLocked || it->time.start!=old.time.start || it->time.end!=old.time.end)
+                    return emit({{"ok",false},{"error_code","STALE_PROPOSAL"}},0);
+            }
+            for (const auto& ss : proposed.studySessions)
+                if (ss.status!=SessionStatus::Planned && !std::ranges::any_of(currentSchedule.studySessions,[&](const auto& x){return x.id==ss.id;}))
+                    return emit({{"ok",false},{"error_code","STALE_PROPOSAL"}},0);
+            if (req.contains("task_id") && req["task_id"].is_string()) {
+                const auto id=req["task_id"].get<std::string>();
+                const auto* task=calendarTask(tasks,id);
+                if (!task || task->deadlineOnly || task->status==TaskStatus::Done ||
+                    task->status==TaskStatus::Cancelled || task->status==TaskStatus::Blocked)
+                    return emit({{"ok",false},{"error_code","STALE_PROPOSAL"}},0);
+                minutes existing{0}, added{0};
+                for (const auto& s : currentSchedule.studySessions)
+                    if (s.taskId==id && s.status==SessionStatus::Planned && s.time.end>now)
+                        existing+=duration_cast<minutes>(s.time.end-s.time.start);
+                for (const auto& s : proposed.studySessions)
+                    if (std::ranges::none_of(currentSchedule.studySessions,[&](const auto& old){return old.id==s.id;})) {
+                        if (s.taskId!=id) return emit({{"ok",false},{"error_code","STALE_PROPOSAL"}},0);
+                        added+=duration_cast<minutes>(s.time.end-s.time.start);
+                    }
+                if (added<=minutes{0} || added+existing>minutes{task->remainingMinutes})
+                    return emit({{"ok",false},{"error_code","STALE_PROPOSAL"},
+                        {"user_message","Thời lượng cần xếp đã thay đổi. Hãy tạo lại đề xuất để không tạo lịch trùng."}},0);
+            }
             ConstraintValidator validator(win);
-            const ValidationResult vr = validator.validateSchedule(proposed, currentSchedule, tasks, now);
+            const bool sameWindow=windowToJson(win)==windowToJson(repo->loadStudyWindow());
+            const ValidationResult vr = sameWindow
+                ? validator.validateAppendOnly(proposed,currentSchedule,tasks,now)
+                : validator.validateSchedule(proposed,currentSchedule,tasks,now);
             if (!vr.isValid()) {
-                return emit({
-                    {"ok", false},
-                    {"error_code", "VALIDATION_FAILED"},
-                    {"error", "De xuat vi pham rang buoc cung, tu choi ghi vao co so du lieu."},
-                    {"violations", violationsToJson(vr)}
-                }, 0);
+                auto failure = calendarFailure(vr,proposed,tasks,win);
+                failure["error"] = "De xuat vi pham rang buoc cung, tu choi ghi vao co so du lieu.";
+                return emit(failure,0);
             }
             std::unordered_map<std::string, std::string> recLinks;
             if (req.contains("recovery_links") && req["recovery_links"].is_object()) {
@@ -717,7 +1219,24 @@ int run_api_application(int argc, char* argv[]) {
                     if (it.value().is_string()) recLinks[it.key()] = it.value().get<std::string>();
                 }
             }
-            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks, win)) {
+            // A recovery source may have multiple chunks in a single commit,
+            // but never a second active/completed recovery proposal.
+            const auto existingLinks=repo->loadRecoveryLinks();
+            for (const auto& [id,source] : recLinks) {
+                auto from=std::ranges::find_if(currentSchedule.studySessions,[&](const auto& x){return x.id==source;});
+                auto to=std::ranges::find_if(proposed.studySessions,[&](const auto& x){return x.id==id;});
+                if (from==currentSchedule.studySessions.end() || from->status!=SessionStatus::Missed ||
+                    to==proposed.studySessions.end() || to->taskId!=from->taskId || to->status!=SessionStatus::Planned)
+                    return emit({{"ok",false},{"error_code","INVALID_RECOVERY"}},0);
+                for (const auto& [oldId, oldSource] : existingLinks) if (oldSource==source) {
+                    auto old=std::ranges::find_if(currentSchedule.studySessions,[&](const auto& x){return x.id==oldId;});
+                    if (old!=currentSchedule.studySessions.end() && (old->status==SessionStatus::Planned || old->status==SessionStatus::Completed))
+                        return emit({{"ok",false},{"error_code","RECOVERY_EXISTS"}},0);
+                }
+            }
+            // The daily cap requested in chat is local to this proposal.
+            if (!repo->saveConfirmedScheduleAtomic(proposed, recLinks,
+                    draft ? std::nullopt : std::optional{win}, draft ? &*draft : nullptr)) {
                 return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Loi giao dich SQLite khi luu lich (da rollback)."}}, 0);
             }
             const auto readBack = repo->loadConfirmedSchedule();
@@ -730,18 +1249,34 @@ int run_api_application(int argc, char* argv[]) {
 
         if (op == "session_update_status") {
             const std::string sid = req.at("session_id").get<std::string>();
-            const SessionStatus st = strToSessionStatus(req.at("status").get<std::string>());
+            const auto rawStatus=req.at("status").get<std::string>();
+            if (rawStatus!="Planned" && rawStatus!="Completed" && rawStatus!="Missed" && rawStatus!="Cancelled")
+                return emit({{"ok",false},{"error_code","INVALID"}},0);
+            const SessionStatus st = strToSessionStatus(rawStatus);
+            const auto current=repo->loadConfirmedSchedule();
+            auto session=std::ranges::find_if(current.studySessions,[&](const auto& ss){return ss.id==sid;});
+            if (session==current.studySessions.end()) return emit({{"ok",false},{"error_code","NOT_FOUND"}},0);
+            if (st==SessionStatus::Missed && session->time.end>now && session->status!=SessionStatus::Missed)
+                return emit({{"ok",false},{"error_code","SESSION_NOT_ENDED"}},0);
+            // Undo completion of an elapsed session restores it as Missed.
+            const auto effective = st==SessionStatus::Planned && session->time.end<=now ? SessionStatus::Missed : st;
+            if (session->status==SessionStatus::Missed && effective!=SessionStatus::Missed) {
+                const auto links=repo->loadRecoveryLinks();
+                for (const auto& ss : current.studySessions)
+                    if (links.contains(ss.id) && links.at(ss.id)==sid && (ss.status==SessionStatus::Planned || ss.status==SessionStatus::Completed))
+                        return emit({{"ok",false},{"error_code","RECOVERY_EXISTS"}},0);
+            }
             std::optional<bool> locked;
             if (req.contains("is_locked") && req["is_locked"].is_boolean()) {
                 locked = req["is_locked"].get<bool>();
             }
-            if (!repo->updateStudySessionStatus(sid, st, locked)) {
+            if (!repo->updateStudySessionStatus(sid, effective, locked)) {
                 return emit({{"ok", false}, {"error_code", "NOT_FOUND"}, {"error", "Khong tim thay phien hoc: " + sid}}, 0);
             }
             return emit({{"ok", true}, {"schedule", scheduleToJson(repo->loadConfirmedSchedule(), repo->loadRecoveryLinks())}}, 0);
         }
 
-        if (op == "session_move") {
+        if (op == "session_move" || op == "session_resize") {
             const std::string sid = req.at("session_id").get<std::string>();
             const TimeSlot newSlot{
                 secToTp(req.at("start_utc_seconds").get<long long>()),
@@ -758,10 +1293,13 @@ int run_api_application(int argc, char* argv[]) {
                 if (ss.id == sid) {
                     found = true;
                     wasLocked = ss.isLocked;
-                    if (!wasLocked && ss.status != SessionStatus::Planned) {
+                    if (!wasLocked && (ss.status != SessionStatus::Planned || ss.time.end <= now)) {
                         return emit({{"ok", false}, {"error_code", "SESSION_NOT_PLANNED"}, {"error", "Only planned sessions can be moved."}}, 0);
                     }
-                    if (!wasLocked && newSlot.end - newSlot.start != ss.time.end - ss.time.start) {
+                    if (!wasLocked && op=="session_resize" && newSlot.start != ss.time.start) {
+                        return emit({{"ok",false},{"error_code","INVALID"},{"error","Resize must preserve start time."}},0);
+                    }
+                    if (!wasLocked && op=="session_move" && newSlot.end - newSlot.start != ss.time.end - ss.time.start) {
                         return emit({{"ok", false}, {"error_code", "DURATION_CHANGED"}, {"error", "Moving a session must preserve its duration."}}, 0);
                     }
                     ss.time = newSlot;
@@ -772,18 +1310,15 @@ int run_api_application(int argc, char* argv[]) {
                 return emit({{"ok", false}, {"error_code", "NOT_FOUND"}, {"error", "Khong tim thay phien hoc: " + sid}}, 0);
             }
             if (wasLocked) {
-                return emit({{"ok", false}, {"error_code", "LOCKED"}, {"error", "Phien hoc da khoa (Locked), khong duoc di chuyen."}}, 0);
+                return emit({{"ok", false}, {"error_code", "LOCKED"}, {"error", "Phien hoc da khoa (Locked), khong duoc di chuyen."},
+                    {"user_message","Buổi học này đã khóa. Hãy mở khóa trước khi di chuyển hoặc kéo giãn."}}, 0);
             }
             const auto tasks = repo->findAll();
             ConstraintValidator validator(repo->loadStudyWindow());
-            const ValidationResult vr = validator.validateSchedule(candidate, current, tasks, now);
+            const auto selected = std::ranges::find_if(candidate.studySessions,[&](const auto& s){return s.id==sid;});
+            const ValidationResult vr = validateManualChange(validator,candidate,current,tasks,tasks,now,sid,selected->taskId);
             if (!vr.isValid()) {
-                return emit({
-                    {"ok", false},
-                    {"error_code", "VALIDATION_FAILED"},
-                    {"error", vr.violations.front().message},
-                    {"violations", violationsToJson(vr)}
-                }, 0);
+                return emit(calendarFailure(vr,candidate,tasks,validator.studyWindow()),0);
             }
             if (!repo->moveStudySession(sid, newSlot)) {
                 return emit({{"ok", false}, {"error_code", "DB_ERROR"}, {"error", "Khong cap nhat duoc thoi gian phien hoc."}}, 0);
@@ -798,6 +1333,13 @@ int run_api_application(int argc, char* argv[]) {
                 : repo->loadStudyWindow();
             const auto tasks = repo->findAll();
             const auto currentSchedule = repo->loadConfirmedSchedule();
+            const auto links=repo->loadRecoveryLinks();
+            const auto missed=std::ranges::find_if(currentSchedule.studySessions,[&](const auto& x){return x.id==missedId;});
+            if (missed==currentSchedule.studySessions.end() || missed->status!=SessionStatus::Missed || missed->time.end>now)
+                return emit({{"ok",false},{"error_code","INVALID_RECOVERY"}},0);
+            for (const auto& ss : currentSchedule.studySessions)
+                if (links.contains(ss.id) && links.at(ss.id)==missedId && (ss.status==SessionStatus::Planned || ss.status==SessionStatus::Completed))
+                    return emit({{"ok",false},{"error_code","RECOVERY_EXISTS"}},0);
             const int horizonDays = std::clamp(req.value("planning_days", 14), 1, 90);
             const TimePoint planEnd = req.contains("planning_end_utc_seconds") && req["planning_end_utc_seconds"].is_number_integer()
                 ? secToTp(req["planning_end_utc_seconds"].get<long long>())
@@ -814,9 +1356,15 @@ int run_api_application(int argc, char* argv[]) {
 
             ConflictCheckerTool checker(*validator, tasks, currentSchedule, Schedule{}, now, store);
             const ToolResult checkRes = checker.execute("{}");
-            const ValidationResult vr = store->latestProposal
-                ? validator->validateSchedule(store->latestProposal->proposedSchedule, currentSchedule, tasks, now)
+            const auto savedWin = repo->loadStudyWindow();
+            const bool sameWindow = windowToJson(savedWin) == windowToJson(win);
+            const auto proposed = store->latestProposal ? store->latestProposal->proposedSchedule : currentSchedule;
+            const auto strict = store->latestProposal
+                ? validator->validateSchedule(proposed, currentSchedule, tasks, now)
                 : ValidationResult{};
+            const auto vr = (store->latestProposal && sameWindow)
+                ? validator->validateAppendOnly(proposed, currentSchedule, tasks, now)
+                : strict;
 
             // Tính chênh lệch before/after và tổng phút bù
             std::set<std::string> origSessionIds;
@@ -830,12 +1378,14 @@ int run_api_application(int argc, char* argv[]) {
             long long addedMinutes = 0;
             Json addedSessions = Json::array();
             Json recLinks = Json::object();
+            std::vector<const StudySession*> addedSessionPtrs;
             if (store->latestProposal) {
                 for (const auto& s : store->latestProposal->proposedSchedule.studySessions) {
                     if (!origSessionIds.contains(s.id) && s.status == SessionStatus::Planned) {
                         const long long mins = duration_cast<minutes>(s.time.end - s.time.start).count();
                         addedMinutes += mins;
                         recLinks[s.id] = missedId;
+                        addedSessionPtrs.push_back(&s);
                         addedSessions.push_back({
                             {"id", s.id}, {"task_id", s.taskId},
                             {"start_utc_seconds", tpToSec(s.time.start)},
@@ -845,6 +1395,11 @@ int run_api_application(int argc, char* argv[]) {
                     }
                 }
             }
+            const std::optional<TaskId> onlyTask = missed->taskId;
+            const auto retained = vr.isValid()
+                ? previewNotices(strict, proposed, tasks, win, onlyTask, addedSessionPtrs, false)
+                : Json::array();
+            const auto blockingNotices = previewNotices(vr, proposed, tasks, win, onlyTask, addedSessionPtrs, true);
 
             return emit({
                 {"ok", true},
@@ -857,6 +1412,8 @@ int run_api_application(int argc, char* argv[]) {
                 {"proposal", solverJson},
                 {"added_sessions", addedSessions},
                 {"recovery_links", recLinks},
+                {"retained_conflicts", retained},
+                {"blocking_feedback", blockingNotices},
                 {"validation", {
                     {"valid", checkRes.success && vr.isValid()},
                     {"checker_message", checkRes.message},
@@ -1165,6 +1722,7 @@ int run_api_application(int argc, char* argv[]) {
                     {"kind", kindStr},
                     {"course", it.course.value_or("")},
                     {"title", it.title.value_or("")},
+                    {"estimated_minutes", it.estimated_minutes ? Json(*it.estimated_minutes) : Json(nullptr)},
                     {"location", it.location.value_or("")},
                     {"date_text", it.date_text.value_or("")},
                     {"evidence", it.evidence},
@@ -1215,6 +1773,50 @@ int run_api_application(int argc, char* argv[]) {
             }
             std::shared_ptr<LLMClient> client(std::move(*created));
 
+            // Parse constrained planning requests without granting the model write tools.
+            // The adapter submits the draft to schedule_preview and renders only solver times.
+            static const std::regex planIntent(R"((lập|xếp|đề xuất|tạo|lên)\s+(kế hoạch|lịch))", std::regex::icase);
+            static const std::regex dailyLimit(R"((mỗi ngày|một ngày|/ngày|hằng ngày|ngày tối đa))", std::regex::icase);
+            if (!req.contains("image_path") && std::regex_search(goal, planIntent) &&
+                    std::regex_search(goal, dailyLimit)) {
+                const auto prompt = std::format("Today in Vietnam is {:%F}. ", floor<days>(now + hours{7})) +
+                    R"(Extract one new study task from the user's request as JSON only, without markdown.
+Fields: title (short Vietnamese string), total_minutes (positive integer), daily_minutes (positive integer),
+deadline (YYYY-MM-DD as stated, no subtraction), before_date (boolean, true for 'trước ngày').
+Use null for missing information. Return {} for ambiguous or multiple tasks. Do not invent dates.
+Request: )" + goal;
+                const auto reply = client->chat({ChatMessage::user(prompt)});
+                if (!reply || reply->truncated)
+                    return emit({{"ok",false},{"error_code","EXTRACTION_FAILED"},{"error","Không đọc được yêu cầu lập lịch."}},0);
+                const auto& text = reply->content;
+                auto first = text.find('{'), last = text.rfind('}');
+                const auto data = first < last && last != std::string::npos
+                    ? Json::parse(text.substr(first, last-first+1), nullptr, false) : Json(nullptr);
+                const auto clarify = [&emit] {
+                    return emit({{"ok",true},{"needs_confirmation",true},
+                        {"answer","Hãy ghi rõ một nhiệm vụ, tổng thời lượng, hạn theo ngày và giới hạn phút mỗi ngày."}},0);
+                };
+                if (!data.is_object() || !data.contains("title") || !data.at("title").is_string() ||
+                    !data.contains("deadline") || !data.at("deadline").is_string() ||
+                    !data.contains("total_minutes") || !data.at("total_minutes").is_number_integer() ||
+                    !data.contains("daily_minutes") || !data.at("daily_minutes").is_number_integer() ||
+                    !data.contains("before_date") || !data.at("before_date").is_boolean()) return clarify();
+                const auto title = data.at("title").get<std::string>();
+                const auto total = data.at("total_minutes").get<long long>();
+                const auto cap = data.at("daily_minutes").get<long long>();
+                const auto date = data.at("deadline").get<std::string>();
+                if (title.empty() || total < 1 || total > 90*1440 || cap < 1 || cap > 1440 ||
+                    !std::regex_match(date, std::regex(R"(20\d\d-\d\d-\d\d)"))) return clarify();
+                const year_month_day dayLimit{year{std::stoi(date.substr(0,4))},
+                    month{unsigned(std::stoi(date.substr(5,2)))}, day{unsigned(std::stoi(date.substr(8,2)))}};
+                if (!dayLimit.ok()) return clarify();
+                const auto deadline = sys_days{dayLimit} - hours{7} + (data.at("before_date").get<bool>() ? days{0} : days{1});
+                if (deadline <= now || deadline > now + days{90}) return clarify();
+                return emit({{"ok",true},{"model",cfg.model_name},{"stop_reason","study_draft"},
+                    {"study_draft",{{"title",title},{"estimated_minutes",total},{"deadline_utc_seconds",tpToSec(deadline)}}},
+                    {"daily_minutes",cap}},0);
+            }
+
             auto validator = std::make_shared<ConstraintValidator>(window);
             auto strategy = std::make_shared<UrgencySlackPriorityStrategy>();
             Scheduler scheduler(validator, strategy);
@@ -1239,7 +1841,7 @@ int run_api_application(int argc, char* argv[]) {
             registry.registerTool(std::make_unique<ApiSchemaTool>(std::make_unique<MemorySearchTool>(dbPath),
                 R"({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]})"));
             registry.registerTool(std::make_unique<ApiSchemaTool>(
-                std::make_unique<ScheduleSolverTool>(scheduler, tasks, currentSchedule, now, planEnd, proposalStore),
+                std::make_unique<ScheduleSolverTool>(scheduler, tasks, currentSchedule, now, planEnd, proposalStore, repo),
                 R"({"type":"object","properties":{"operation":{"type":"string","enum":["preview","recovery_preview"]},"missed_session_id":{"type":"string"}}})"));
             registry.registerTool(std::make_unique<ApiSchemaTool>(
                 std::make_unique<ConflictCheckerTool>(*validator, tasks, currentSchedule, Schedule{}, now, proposalStore),

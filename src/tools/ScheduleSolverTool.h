@@ -5,6 +5,7 @@
 #include "tools/ScheduleProposalStore.h"
 
 #include <memory>
+#include "models/TaskRepository.h"
 #include <vector>
 
 namespace edu_schedule {
@@ -17,7 +18,8 @@ public:
                        Schedule currentSchedule,
                        TimePoint now,
                        TimePoint planningEnd,
-                       std::shared_ptr<ScheduleProposalStore> proposalStore = nullptr);
+                       std::shared_ptr<ScheduleProposalStore> proposalStore = nullptr,
+                       std::shared_ptr<const ITaskRepository> repository = nullptr);
 
     [[nodiscard]] std::string_view name() const noexcept override;
     [[nodiscard]] std::string_view description() const noexcept override;
@@ -27,6 +29,7 @@ public:
 private:
     // Scheduler phải sống lâu hơn Tool; dữ liệu task và lịch được Tool sở hữu.
     const Scheduler& scheduler_;
+    std::shared_ptr<const ITaskRepository> repository_;
     std::vector<Task> tasks_;
     Schedule currentSchedule_;
     TimePoint now_;

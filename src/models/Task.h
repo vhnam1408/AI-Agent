@@ -22,6 +22,7 @@ struct Task {
     Priority priority = Priority::Mid;
     TaskStatus status = TaskStatus::Todo;
     std::vector<TaskId> dependencies;
+    bool deadlineOnly = false; // explicit milestone, distinct from an unknown duration
 
     [[nodiscard]] bool isOverdue(TimePoint now) const noexcept;
     [[nodiscard]] bool hasValidDuration() const noexcept;

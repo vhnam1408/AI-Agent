@@ -494,6 +494,23 @@ int main(int argc, char** argv) {
                     !result->items[0].deadline,
                 "Printed clock treated as absent");
     });
+    test("per_task_duration_from_shared_evidence", [&] {
+        const std::string text = "Bài C++ cần 90 phút. Báo cáo OOP cần 180 phút.";
+        Json doc = make_response(make_item(text, nullptr, "submission", "C++", "Bài C++"));
+        doc["items"].push_back(make_item(text));
+        auto result = parse_result(doc, make_request(text));
+        require(result && result->items.size() == 2 && result->items[0].estimated_minutes == 90
+                && result->items[1].estimated_minutes == 180, "Mixed task durations");
+    });
+    test("duration_units_and_deadline_clocks", [&] {
+        for (const auto& [suffix, expected] : std::vector<std::pair<std::string, int>>{
+            {"trước 17h30", 0}, {"cần 2 tiếng rưỡi", 150}, {"cần 1 giờ 30 phút", 90},
+            {"cần 1.5 giờ", 90}, {"cần 3h", 180}, {"lúc 15 giờ, cần 120 phút", 120}}) {
+            const std::string text = "Báo cáo OOP " + suffix;
+            auto result = parse_result(make_response(make_item(text)), make_request(text));
+            require(result && result->items[0].estimated_minutes.value_or(0) == expected, suffix);
+        }
+    });
     test("no_source_time_is_not_model_omission", [&] {
         const std::string text = "Nộp Báo cáo OOP ngày 24/10/2026.";
         auto result = parse_result(make_response(make_item(text, text)), make_request(text));

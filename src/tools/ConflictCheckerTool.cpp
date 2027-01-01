@@ -46,7 +46,7 @@ ToolResult ConflictCheckerTool::execute(std::string_view input) {
         proposedSchedule_ = latest->proposedSchedule;
     }
 
-    const ValidationResult validation = validator_.validateSchedule(
+    const ValidationResult validation = validator_.validateAppendOnly(
         proposedSchedule_, currentSchedule_, tasks_, now_
     );
     if (!validation.isValid()) {
@@ -57,7 +57,9 @@ ToolResult ConflictCheckerTool::execute(std::string_view input) {
         return {false, output.str()};
     }
 
-    return {true, "No schedule conflicts found. Burnout score: "
+    const auto strict = validator_.validateSchedule(proposedSchedule_,currentSchedule_,tasks_,now_);
+    return {true, std::string(strict.isValid() ? "No schedule conflicts found. " :
+        "No new schedule conflicts; pre-existing conflicts remain. ") + "Burnout score: "
         + std::to_string(calculateBurnoutScore()) + "/100"};
 }
 
